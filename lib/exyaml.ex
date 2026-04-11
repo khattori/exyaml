@@ -8,13 +8,13 @@ defmodule Exyaml do
 
   @version Mix.Project.config[:version]
 
-  @doc ~S"""
+  @doc """
   Get version.
 
   ## Examples
 
       iex> Exyaml.version()
-      "0.1.0"
+      "#{@version}"
 
   """
   def version(), do: @version
