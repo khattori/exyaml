@@ -5,10 +5,7 @@ defmodule Exyaml.MixProject do
   Exyaml is a YAML parser and emitter for Elixir. It provides functions to parse YAML strings
   into Elixir data structures and to emit Elixir data structures as YAML strings.
   Exyaml is built on top of the yamerl library, which is a pure Erlang implementation
-  of a YAML parser and emitter. Exyaml provides a simple and intuitive API for working
-  with YAML in Elixir, making it easy to integrate YAML parsing and emitting into your
-  Elixir applications. Exyaml supports a wide range of YAML features, including anchors,
-  aliases, and complex data types, making it a powerful tool for working with YAML in Elixir.
+  of a YAML parser and emitter.
   """
   def project do
     [
