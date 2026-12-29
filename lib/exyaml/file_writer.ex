@@ -23,21 +23,23 @@ defmodule Exyaml.FileWriter do
       # デバイスなどは置き換えられないため、直接書き出す
       # 書き込めないファイルやディレクトリの場合は、ここで開くときにエラーになる
       _ ->
-        {:ok, io} = File.open(path, [:write, :utf8])
-        write_and_close(io, fun)
+        {:ok, _result} = File.open(path, [:write, :utf8], fun)
+        :ok
     end
   end
 
   defp write_via_tmp(path, stat, fun) do
-    # 同じディレクトリに作れない場合は、システムの一時ディレクトリを使う
-    {:ok, tmp, io} =
-      with {:error, _reason} <- open_tmp(Path.dirname(path)), do: open_tmp(System.tmp_dir!())
+    {:ok, tmp} = create_tmp(path)
 
     try do
-      # 書き出し中の内容をほかのユーザーに読まれないように、先に権限を合わせる
-      # 権限を変更できないファイルシステムもあるため、失敗しても続ける
-      if stat, do: File.chmod(tmp, permissions(stat))
-      write_and_close(io, fun)
+      {:ok, _result} =
+        File.open(tmp, [:write, :utf8], fn io ->
+          # 内容をほかのユーザーに読まれないように、書き出す前に権限を合わせる
+          # 後でコピーできるように、所有者の読み取り権限は常に付ける
+          # 権限を変更できないファイルシステムもあるため、失敗しても続ける
+          if stat, do: File.chmod(tmp, permissions(stat) ||| 0o400)
+          fun.(io)
+        end)
 
       unless replaceable?(tmp, path, stat) and File.rename(tmp, path) == :ok do
         {:ok, _bytes} = File.copy(tmp, path)
@@ -69,17 +71,25 @@ defmodule Exyaml.FileWriter do
 
   defp permissions(%File.Stat{mode: mode}), do: mode &&& 0o7777
 
-  defp open_tmp(dir) do
-    tmp = Path.join(dir, ".exyaml-#{Integer.to_string(:rand.uniform(1 <<< 64), 36)}.tmp")
-
-    with {:ok, io} <- File.open(tmp, [:write, :exclusive, :utf8]), do: {:ok, tmp, io}
+  #
+  # 空の一時ファイルを、置き換えるファイルと同じディレクトリに作る
+  #
+  # 作れない場合でも、pathが既にあれば内容のコピーはできるため、システムの一時ディレクトリに作る
+  #
+  defp create_tmp(path) do
+    with {:error, reason} <- create_tmp_in(Path.dirname(path)) do
+      case File.lstat(path) do
+        {:ok, _stat} -> create_tmp_in(System.tmp_dir!())
+        {:error, _reason} -> {:error, reason}
+      end
+    end
   end
 
-  defp write_and_close(io, fun) do
-    fun.(io)
-    :ok = File.close(io)
-  after
-    # 失敗した場合も閉じる（すでに閉じている場合は何も起きない）
-    File.close(io)
+  defp create_tmp_in(dir) do
+    # 呼び出し元の乱数の状態を変えないように、独立した状態を使う
+    {random, _state} = :rand.uniform_s(1 <<< 64, :rand.seed_s(:exsss))
+    tmp = Path.join(dir, ".exyaml-#{Integer.to_string(random, 36)}.tmp")
+
+    with :ok <- File.write(tmp, "", [:exclusive]), do: {:ok, tmp}
   end
 end

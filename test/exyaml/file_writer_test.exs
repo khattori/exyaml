@@ -125,6 +125,34 @@ defmodule Exyaml.FileWriterTest do
     assert File.read!(path) == "old: data\n"
   end
 
+  test "a write-only file can be written, also through a link", %{tmp_dir: dir, path: path} do
+    link = Path.join(dir, "link.yml")
+    File.ln_s!("test.yml", link)
+
+    for target <- [path, link] do
+      File.write!(path, "old: data\n")
+      File.chmod!(path, 0o200)
+      assert Exyaml.dump(target, "new") == :ok
+      assert (File.stat!(path).mode &&& 0o777) == 0o200
+      File.chmod!(path, 0o600)
+      assert File.read!(path) == "new\n"
+    end
+  end
+
+  test "a missing directory is reported before any data is processed", %{tmp_dir: dir} do
+    stream = Stream.map([1], fn _ -> flunk("the stream was read") end)
+    error = catch_error(Exyaml.dump_all(Path.join(dir, "missing/test.yml"), stream))
+    assert error == {:badmatch, {:error, :enoent}}
+  end
+
+  test "the random numbers of the caller are not affected", %{path: path} do
+    :rand.seed(:exsss, {1, 2, 3})
+    expected = :rand.uniform()
+    :rand.seed(:exsss, {1, 2, 3})
+    assert Exyaml.dump(path, "new") == :ok
+    assert :rand.uniform() == expected
+  end
+
   test "a device is written directly" do
     assert Exyaml.dump("/dev/null", "new") == :ok
     assert File.stat!("/dev/null").type == :device
