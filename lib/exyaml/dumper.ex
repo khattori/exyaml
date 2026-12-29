@@ -21,6 +21,9 @@ defmodule Exyaml.Dumper do
   @yaml_tag_omap "!!omap"
   @yaml_tag_bin "!!binary"
 
+  # quoteしないと、nullや真偽値として読み込まれる文字列
+  @other_type_words ~w(null Null NULL ~ true True TRUE false False FALSE)
+
   # この文字列で始まる場合は、quoteが必要
   @quote_prefixes [@sp, @tab, ",", ":,"] ++
                     ~w([ ] { } # & * ! | > ' " % @ `) ++
@@ -42,14 +45,17 @@ defmodule Exyaml.Dumper do
   end
 
   defp do_dump(nil, _n), do: ""
-  defp do_dump(data, _n) when is_atom(data), do: Atom.to_string(data)
+  defp do_dump(data, _n) when is_boolean(data), do: Atom.to_string(data)
+
+  # アトムとURIは文字列として読み込まれるため、必要なら文字列と同じようにquoteする
+  defp do_dump(data, n) when is_atom(data), do: data |> Atom.to_string() |> do_dump(n)
+  defp do_dump(%URI{} = data, n), do: data |> URI.to_string() |> do_dump(n)
   defp do_dump(data, _n) when is_integer(data), do: Integer.to_string(data)
   defp do_dump(data, _n) when is_float(data), do: Float.to_string(data)
   defp do_dump(%Date{} = data, _n), do: Date.to_string(data)
   defp do_dump(%DateTime{} = data, _n), do: DateTime.to_string(data)
   defp do_dump(%NaiveDateTime{} = data, _n), do: NaiveDateTime.to_string(data)
   defp do_dump(%Time{} = data, _n), do: Time.to_string(data)
-  defp do_dump(%URI{} = data, _n), do: URI.to_string(data)
   #
   # リスト
   #
@@ -96,19 +102,40 @@ defmodule Exyaml.Dumper do
   defp do_dump(data, 0) when is_binary(data), do: do_dump(data, 1)
 
   defp do_dump(data, n) when is_binary(data) do
-    if printable?(data) do
-      case String.split(data, @nl) do
-        [""] -> "''"
-        [line] -> dump_line(line)
-        lines -> if literal_block?(data), do: dump_lines(lines, n), else: JSON.encode!(data)
-      end
-    else
-      case Base.encode64(data) |> wrap(n) do
-        string when is_binary(string) -> "#{@yaml_tag_bin} #{string}"
-        list -> [@yaml_tag_bin, @sp, @yaml_txt, @nl | list]
-      end
+    cond do
+      plain_word?(data) ->
+        data
+
+      printable?(data) ->
+        case String.split(data, @nl) do
+          [""] -> "''"
+          [line] -> dump_line(line)
+          lines -> if literal_block?(data), do: dump_lines(lines, n), else: JSON.encode!(data)
+        end
+
+      true ->
+        case Base.encode64(data) |> wrap(n) do
+          string when is_binary(string) -> "#{@yaml_tag_bin} #{string}"
+          list -> [@yaml_tag_bin, @sp, @yaml_txt, @nl | list]
+        end
     end
   end
+
+  #
+  # 英字で始まり、英数字と「_」だけからなる、quoteが不要な文字列かどうか
+  #
+  # マップのキーに多い形なので、時間のかかるほかの判定を省くために先に調べる
+  #
+  defp plain_word?(<<c, rest::binary>> = word) when c in ?a..?z or c in ?A..?Z,
+    do: word_chars?(rest) and word not in @other_type_words
+
+  defp plain_word?(_string), do: false
+
+  defp word_chars?(<<c, rest::binary>>)
+       when c in ?a..?z or c in ?A..?Z or c in ?0..?9 or c == ?_,
+       do: word_chars?(rest)
+
+  defp word_chars?(rest), do: rest == ""
 
   #
   # 1行の文字列を、必要な場合だけquoteして出力する
@@ -155,7 +182,7 @@ defmodule Exyaml.Dumper do
   # quoteしないと文字列以外の型として読み込まれるかどうか（yamerlの判定に合わせる）
   #
   defp other_type?(line) do
-    line in ~w(null Null NULL ~ true True TRUE false False FALSE) or
+    line in @other_type_words or
       number?(line) or timestamp?(line)
   end
 
@@ -230,14 +257,14 @@ defmodule Exyaml.Dumper do
     [@yaml_tag_set, " {", Enum.intersperse(items, ", "), "}"]
   end
 
-  defp dump_flow(%URI{} = uri), do: uri |> URI.to_string() |> JSON.encode!()
+  defp dump_flow(%URI{} = uri), do: uri |> URI.to_string() |> dump_flow()
 
   defp dump_flow(%{} = dict) when not is_struct(dict) do
     ["{", dict |> Enum.map(&dump_flow_pair/1) |> Enum.intersperse(", "), "}"]
   end
 
   defp dump_flow(atom) when is_atom(atom) and not is_boolean(atom),
-    do: atom |> Atom.to_string() |> JSON.encode!()
+    do: atom |> Atom.to_string() |> dump_flow()
 
   defp dump_flow(data) when is_binary(data) do
     if printable?(data),
