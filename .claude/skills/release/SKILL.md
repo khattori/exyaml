@@ -1,6 +1,6 @@
 ---
 name: release
-description: exyaml の新バージョンをリリースする。バージョン番号の決定、mix version によるコミットとタグ作成、main の CI 確認、タグの push、Hex への公開までを正しい順序で行う。「リリースして」「0.3.0 を出して」「バージョンを上げて」「Hex に公開して」「タグを打って」のような依頼や、次のバージョン番号の相談、途中で止まったリリースの再開で必ず使う。
+description: exyaml の新バージョンをリリースする。バージョン番号の決定、CHANGELOG.md の確定、mix version によるコミットとタグ作成、main の CI 確認、タグの push、Hex への公開までを正しい順序で行う。「リリースして」「0.3.0 を出して」「バージョンを上げて」「Hex に公開して」「タグを打って」のような依頼や、次のバージョン番号の相談、途中で止まったリリースの再開で必ず使う。
 ---
 
 # exyaml のリリース
@@ -45,6 +45,12 @@ mix hex.info exyaml
 
 `dumps` の出力や `loads` の戻り値が変わる修正は、バグ修正でも利用者のテストや保存済みデータに影響しうる。影響を説明し、minor にするかをユーザーに判断してもらう。
 
+`CHANGELOG.md` の `## Unreleased` の節を、前回のタグ以降のコミットと照らし合わせる。利用者に影響する変更(出力や戻り値、例外、対応環境、新しい機能)が漏れていれば、先に PR で追記する(fix-issue スキルの流れ)。整形、CI、テスト、スキルだけの変更は載せない。
+
+- 英語で、利用者から見て何が変わるかを書き、issue へのリンクを付ける
+- 互換性に影響する変更は `### Incompatible changes` に、必要な対応と一緒に書く
+- 出力例は推測で書かず、前の版と今の版で実際に実行して確かめる
+
 ### 3. 公開前の検査をする
 
 ```bash
@@ -53,16 +59,24 @@ mix docs
 mix hex.build --unpack -o <一時ディレクトリ>
 ```
 
-パッケージに必要なファイルが入り、余計なファイルがないことを確かめる。README の導入例(`{:exyaml, "~> x.y.z"}`)が新しい版を指していなければ、先に PR で直す(fix-issue スキルの流れ)。README は Hex のパッケージに含まれるので、公開後に直しても反映されない。
+パッケージに `CHANGELOG.md` を含む必要なファイルが入り、余計なファイルがないことを確かめる。README の導入例(`{:exyaml, "~> x.y.z"}`)が新しい版を指していなければ、先に PR で直す(fix-issue スキルの流れ)。README と CHANGELOG は Hex のパッケージに含まれるので、公開後に直しても反映されない。
 
 ### 4. コミットとタグを作る
 
+`CHANGELOG.md` の見出し `## Unreleased` を `## X.Y.Z (YYYY-MM-DD)` に変える。日付はリリースする日。ほかの行は変えない。
+
 ```bash
+git add CHANGELOG.md
+git status --short
 mix version --new-version <X.Y.Z>
 git show --stat HEAD
 ```
 
-`mix.exs` の更新、コミット `new version X.Y.Z`、注釈付きタグ `vX.Y.Z` の作成をまとめて行う。ステージ済みの変更もコミットに入るので、手順1で変更がないことを確かめておく。番号を省くと対話入力で止まる。
+`mix version` は、`mix.exs` の更新、コミット `new version X.Y.Z`、注釈付きタグ `vX.Y.Z` の作成をまとめて行う。ステージ済みの変更もコミットに入るので、`CHANGELOG.md` だけがステージされていることを確かめてから実行する。ステージし忘れると、確認の入力待ちで止まる。番号を省いた場合も止まる。
+
+コミットに `CHANGELOG.md` と `mix.exs` の2つだけが入っていることを確かめる。
+
+次の版の `## Unreleased` は、ここでは作らない。リリース後に、載せる変更を含む最初の PR で追加する。
 
 `Exyaml.version/0` はコンパイル時に版を埋め込むので、`mix test` をもう一度通す。
 
@@ -109,13 +123,13 @@ mix hex.publish --yes
 mix hex.info exyaml
 ```
 
-新しい版が載っていることを確かめ、版、主な変更点、<https://hex.pm/packages/exyaml> を報告する。
+新しい版が載っていることを確かめ、版、`CHANGELOG.md` に書いた主な変更点、<https://hex.pm/packages/exyaml> を報告する。
 
 ## CI が失敗したとき
 
 タグはまだ push していないので、同じ番号のままやり直せる。
 
-1. 原因を PR で直し、`main` に取り込んで `git pull --ff-only` する
+1. 原因を PR で直し、`main` に取り込んで `git pull --ff-only` する。利用者に影響する修正なら、`CHANGELOG.md` の `## X.Y.Z` の節に書き足す。まだ公開していないので `## Unreleased` は作らない
 2. タグがリモートにないことを `git ls-remote --tags origin vX.Y.Z` で確かめる
 3. ローカルのタグを、修正後の `main` に付け直す
 
