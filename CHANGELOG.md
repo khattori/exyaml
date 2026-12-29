@@ -41,10 +41,15 @@ written in UTF-8, so please read the next section before upgrading.
   | `"a\r\nb"` | literal block | `"a\r\nb"` |
 
   The output also changes for some values that Exyaml already loaded back
-  correctly: a string that starts with `@` or a backtick is quoted, a string such
-  as `"a\n"` is no longer followed by an extra blank line, and a multi-line string
-  that starts with a tab is double-quoted. A key longer than 1024 bytes is written
-  with `? `, as YAML requires.
+  correctly:
+
+  - A string that starts with `@` or a backtick, or that contains a byte order
+    mark, is quoted. So are strings such as `"%a"`, `"---"` and `"..."` inside
+    lists and maps.
+  - A string such as `"a\n"` is no longer followed by an extra blank line.
+  - A multi-line string whose first non-blank line starts with a tab is
+    double-quoted.
+  - A key longer than 1024 bytes is written with `? `, as YAML requires.
 
 ### Fixed
 
@@ -65,9 +70,10 @@ written in UTF-8, so please read the next section before upgrading.
   is created. The output is written to a temporary file first, so replacing a file
   temporarily needs space for both, and access control lists and extended
   attributes of the old file are lost. There is an exception: if the path is a
-  symbolic link, the file has hard links, or its owner or permissions cannot be
-  kept, the finished output is copied over the file, and the old content can be
-  lost if that copy fails, for example because the disk is full.
+  symbolic link, the file has hard links, its owner or permissions cannot be kept,
+  or its directory is not writable, the finished output is copied over the file,
+  and the old content can be lost if that copy fails, for example because the disk
+  is full.
   ([#9](https://github.com/khattori/exyaml/issues/9))
 - Files and internal processes are closed when loading or dumping fails.
   ([#19](https://github.com/khattori/exyaml/issues/19))

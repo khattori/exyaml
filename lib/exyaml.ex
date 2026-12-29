@@ -129,9 +129,9 @@ defmodule Exyaml do
   existing file keeps its content.
 
   There is an exception: if the path is a symbolic link, the file has hard links,
-  or its owner or permissions cannot be kept, the finished output is copied over
-  the file. The old content can be lost if that copy fails, for example because
-  the disk is full.
+  its owner or permissions cannot be kept, or its directory is not writable, the
+  finished output is copied over the file. The old content can be lost if that
+  copy fails, for example because the disk is full.
   """
   def dump(device_or_path \\ :stdio, data)
   def dump(path, data) when is_binary(path), do: file_out_wrap(path, :dump, data)
@@ -144,9 +144,9 @@ defmodule Exyaml do
   existing file keeps its content.
 
   There is an exception: if the path is a symbolic link, the file has hard links,
-  or its owner or permissions cannot be kept, the finished output is copied over
-  the file. The old content can be lost if that copy fails, for example because
-  the disk is full.
+  its owner or permissions cannot be kept, or its directory is not writable, the
+  finished output is copied over the file. The old content can be lost if that
+  copy fails, for example because the disk is full.
   """
   def dump_all(device_or_path \\ :stdio, data)
 
