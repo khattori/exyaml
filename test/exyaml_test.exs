@@ -135,6 +135,12 @@ bar:
     path = Path.join(tmp_dir, "test.yml")
     File.write!(path, "a: [\n")
 
+    # files monitor and string devices link to the process that opened them
+    device_pids = fn ->
+      info = Process.info(self(), [:monitored_by, :links])
+      info[:monitored_by] ++ info[:links]
+    end
+
     for {name, fun} <- [
           load: fn -> Exyaml.load(path) end,
           load_all: fn -> Exyaml.load_all(path) end,
@@ -143,10 +149,14 @@ bar:
           dumps: fn -> Exyaml.dumps({1, 2}) end,
           dumps_all: fn -> Exyaml.dumps_all([1, {1, 2}]) end
         ] do
-      # files monitor and string devices link to the process that opened them
-      before = Process.info(self(), [:monitored_by, :links])
+      before = device_pids.()
       assert catch_error(fun.())
-      assert {name, Process.info(self(), [:monitored_by, :links])} == {name, before}
+
+      # a closed device may still be exiting, so wait for it to finish
+      for pid <- device_pids.() -- before do
+        ref = Process.monitor(pid)
+        assert_receive {:DOWN, ^ref, _, _, _}, 1000, "#{name} left #{inspect(pid)} open"
+      end
     end
   end
 
