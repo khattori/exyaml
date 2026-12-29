@@ -19,11 +19,33 @@ defmodule Exyaml do
   """
   def version(), do: @version
 
+  @doc ~S"""
+  Load YAML data from device or file.
+
+  When a path is given, the file must be encoded in UTF-8. A byte order mark is
+  skipped. `Exyaml.ParseError` is raised if the file is not valid UTF-8.
+
+  ## Files written by Exyaml 0.2.1 or earlier
+
+  `dump/2` and `dump_all/2` used to write files in Latin-1, so a file that
+  contains characters such as `é` has to be converted once:
+
+      latin1 = File.read!("data.yml")
+      File.write!("data.yml", :unicode.characters_to_binary(latin1, :latin1))
+
+  Files that contain only ASCII characters need no conversion. Do not convert a
+  file that is already in UTF-8, because that would garble it.
+  """
   def load(device_or_path \\ :stdio)
   def load(:stdio), do: Loader.load(:stdio, {:file, "<stdin>"})
   def load(path) when is_binary(path), do: file_in_wrap(path, :load)
   def load(device), do: Loader.load(device, {:file, "<io>"})
 
+  @doc ~S"""
+  Load multiple YAML documents from device or file.
+
+  Files must be encoded in UTF-8, as described in `load/1`.
+  """
   def load_all(dervice_or_path \\ :stdio)
   def load_all(:stdio), do: Loader.load_all(:stdio, {:file, "<stdin>"})
   def load_all(path) when is_binary(path), do: file_in_wrap(path, :load_all)
