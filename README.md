@@ -10,7 +10,7 @@ by adding `exyaml` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:exyaml, "~> 0.1.0"}
+    {:exyaml, "~> 0.3.0"}
   ]
 end
 ```
