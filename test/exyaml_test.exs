@@ -176,6 +176,65 @@ bar:
     end
   end
 
+  describe "multi-line strings" do
+    for {reason, strings} <- [
+          plain: ["a\nb", "a\nb\n", "\na", "a\n\nb", "a\n  b", "a\n ", "---\na\n...\nb"],
+          trailing_newlines: ["a\n\n", "a\nb\n\n\n", "\n", "\n\n", " \n"],
+          leading_space: ["  a\nb", "\n  a\nb", " \na", "\n \n"],
+          carriage_return: ["a\r\nb", "a\r\nb\r\n", "a\rb\nc", "\r\n"],
+          byte_order_mark: ["\uFEFFa\nb", "a\n\uFEFFb"]
+        ] do
+      test "round-trip in every position: #{reason}" do
+        for string <- unquote(strings) do
+          for data <- [
+                string,
+                [string, 1],
+                %{"k" => string},
+                %{string => 1},
+                [%{"k" => [string, %{string => string}]}]
+              ] do
+            yaml = Exyaml.dumps(data)
+            assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
+          end
+        end
+      end
+    end
+
+    test "are double-quoted when a literal block cannot represent them" do
+      assert Exyaml.dumps("a\n\n") == ~S("a\n\n") <> "\n"
+      assert Exyaml.dumps("  a\nb") == ~S("  a\nb") <> "\n"
+      # libyaml rejects a literal block that starts with a tab
+      assert Exyaml.dumps("\ta\nb") == ~S("\ta\nb") <> "\n"
+      assert Exyaml.dumps("a\r\nb") == ~S("a\r\nb") <> "\n"
+    end
+
+    test "end with a single newline in the output" do
+      assert Exyaml.dumps("a\n") == "|\n  a\n"
+      assert Exyaml.dumps("a\nb\n") == "|\n  a\n  b\n"
+    end
+  end
+
+  test "keys that take several lines round-trip" do
+    long_binary = :binary.copy(<<0, 1, 2, 3>>, 40)
+
+    for key <- [[1], [1, 2], %{"a" => 1, "b" => 2}, long_binary, [%{"a\nb" => [1, 2]}]] do
+      for data <- [%{key => 1}, %{key => [1, 2]}, %{"k" => [%{key => %{key => "a\nb"}}]}] do
+        yaml = Exyaml.dumps(data)
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
+      end
+    end
+
+    assert Exyaml.dumps(%{[1, 2] => "x"}) == "? - 1\n  - 2\n: x\n"
+  end
+
+  test "multi-line string keys are double-quoted" do
+    assert Exyaml.dumps(%{"a\nb" => 1}) == ~S("a\nb": 1) <> "\n"
+
+    # yamerl cannot load a "? " key nested in another "? " key
+    data = %{%{"a\nb" => "c\nd"} => 1}
+    assert Exyaml.loads(Exyaml.dumps(data)) == data
+  end
+
   test "strings that are safe as they are stay unquoted" do
     for string <- [
           "hello",

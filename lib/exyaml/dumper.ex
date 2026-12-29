@@ -96,42 +96,10 @@ defmodule Exyaml.Dumper do
 
   defp do_dump(data, n) when is_binary(data) do
     if printable?(data) do
-      case String.split(data, [@nl, @cr <> @nl]) do
-        [""] ->
-          "''"
-
-        [line] ->
-          dump_line(line)
-
-        [line | rest] ->
-          #
-          # 複数行の文字列
-          #
-          # 最後に改行がコードがある場合、最後の空文字要素を取り除く
-          #
-          if List.last(rest) == "" do
-            [
-              @yaml_txt,
-              @nl,
-              indent(n),
-              line,
-              @nl
-              | List.pop_at(rest, -1)
-                |> elem(1)
-                |> Enum.map(fn l -> [indent(n), l] end)
-                |> Enum.intersperse(@nl)
-            ]
-          else
-            [
-              @yaml_txt_no_last_nl,
-              @nl,
-              indent(n),
-              line,
-              @nl
-              | Enum.map(rest, fn l -> [indent(n), l] end)
-                |> Enum.intersperse(@nl)
-            ]
-          end
+      case String.split(data, @nl) do
+        [""] -> "''"
+        [line] -> dump_line(line)
+        lines -> if literal_block?(data), do: dump_lines(lines, n), else: JSON.encode!(data)
       end
     else
       case Base.encode64(data) |> wrap(n) do
@@ -152,6 +120,34 @@ defmodule Exyaml.Dumper do
       other_type?(line) or yaml_syntax?(line) -> "'" <> String.replace(line, "'", "''") <> "'"
       true -> line
     end
+  end
+
+  #
+  # 複数行の文字列を、リテラルブロックとして出力する
+  #
+  defp dump_lines(lines, n) do
+    # 最後に改行コードがある場合、最後の空文字要素を取り除く
+    {header, lines} =
+      case List.last(lines) do
+        "" -> {@yaml_txt, List.delete_at(lines, -1)}
+        _ -> {@yaml_txt_no_last_nl, lines}
+      end
+
+    [header | Enum.map(lines, fn line -> [@nl, indent(n), line] end)]
+  end
+
+  #
+  # リテラルブロックで元の文字列を正しく表せるかどうか
+  #
+  # - CRは改行として扱われ、失われる
+  # - 最初の空でない行が空白で始まると、その空白もインデントと解釈される
+  #   （タブの場合は、libyamlでエラーになる）
+  # - 末尾の改行は、1つしか残らない
+  #
+  defp literal_block?(data) do
+    not String.contains?(data, @cr) and
+      not (data |> String.trim_leading(@nl) |> String.starts_with?([@sp, @tab])) and
+      not (data == @nl or String.ends_with?(data, @nl <> @nl))
   end
 
   #
@@ -189,8 +185,17 @@ defmodule Exyaml.Dumper do
 
   defp dump_key(key, n) do
     case do_dump(key, n) do
-      list when is_list(list) -> [@yaml_key, @sp | list]
-      string when is_binary(string) -> string
+      string when is_binary(string) ->
+        string
+
+      # 複数行の文字列
+      # yamerlは入れ子になった「? 」のキーを読めないため、quoteして1行にする
+      [header | _] when header in [@yaml_txt, @yaml_txt_no_last_nl] ->
+        JSON.encode!(key)
+
+      # リストや辞書など。値と混ざらないように、改行で区切る
+      list ->
+        [@yaml_key, @sp, list, @nl, indent(n - 1)]
     end
   end
 
