@@ -15,6 +15,7 @@ defmodule Exyaml.MixProject do
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      aliases: aliases(),
       test_coverage: [tool: ExCoveralls],
       package: package(),
       versioning: versioning(),
@@ -36,7 +37,17 @@ defmodule Exyaml.MixProject do
       {:yamerl, "~> 0.10.0"},
       {:excoveralls, "~> 0.18.5", only: :test},
       {:ex_doc, "~> 0.40.1", only: :dev, runtime: false},
-      {:mix_version, "~> 2.4.0", only: [:dev, :test], runtime: false}
+      {:mix_version, "~> 2.4.0", only: [:dev, :test], runtime: false},
+      {:tidewave, "~> 0.9.2", only: :dev},
+      {:bandit, "~> 1.16", only: :dev}
+    ]
+  end
+
+  # "mix tidewave" starts the Tidewave MCP server at http://localhost:4000/tidewave/mcp
+  defp aliases do
+    [
+      tidewave:
+        "run --no-halt -e 'Agent.start(fn -> Bandit.start_link(plug: Tidewave, ip: :loopback, port: 4000) end)'"
     ]
   end
 
