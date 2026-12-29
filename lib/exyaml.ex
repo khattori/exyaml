@@ -4,6 +4,7 @@ defmodule Exyaml do
   """
 
   alias Exyaml.Dumper
+  alias Exyaml.FileWriter
   alias Exyaml.Loader
 
   @version Mix.Project.config()[:version]
@@ -124,7 +125,8 @@ defmodule Exyaml do
   @doc ~S"""
   Dump data into device or file.
 
-  When a path is given, the file is written in UTF-8.
+  When a path is given, the file is written in UTF-8. If dumping fails, an
+  existing file keeps its content.
   """
   def dump(device_or_path \\ :stdio, data)
   def dump(path, data) when is_binary(path), do: file_out_wrap(path, :dump, data)
@@ -133,7 +135,8 @@ defmodule Exyaml do
   @doc ~S"""
   Dump enumerable data into device or file as multiple documents.
 
-  When a path is given, the file is written in UTF-8.
+  When a path is given, the file is written in UTF-8. If dumping fails, an
+  existing file keeps its content.
   """
   def dump_all(device_or_path \\ :stdio, data)
 
@@ -222,9 +225,7 @@ defmodule Exyaml do
   end
 
   defp file_out_wrap(path, fun_name, data) do
-    {:ok, io} = File.open(path, [:write, :utf8])
-    apply(Dumper, fun_name, [io, data])
-    :ok = File.close(io)
+    FileWriter.write(path, fn io -> apply(Dumper, fun_name, [io, data]) end)
   end
 
   defp string_in_wrap(fun_name, text) do
