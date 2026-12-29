@@ -53,7 +53,7 @@ defmodule Exyaml.Dumper do
   defp do_dump(data, _n) when is_integer(data), do: Integer.to_string(data)
   defp do_dump(data, _n) when is_float(data), do: Float.to_string(data)
   defp do_dump(%Date{} = data, _n), do: Date.to_string(data)
-  defp do_dump(%DateTime{} = data, _n), do: DateTime.to_string(data)
+  defp do_dump(%DateTime{} = data, _n), do: dump_datetime(data)
   defp do_dump(%NaiveDateTime{} = data, _n), do: NaiveDateTime.to_string(data)
   defp do_dump(%Time{} = data, _n), do: Time.to_string(data)
   #
@@ -119,6 +119,13 @@ defmodule Exyaml.Dumper do
           list -> [@yaml_tag_bin, @sp, @yaml_txt, @nl | list]
         end
     end
+  end
+
+  # DateTime.to_string/1は、UTC以外の場合に、YAMLの日時に含められないタイムゾーン名を付ける
+  defp dump_datetime(%DateTime{utc_offset: utc, std_offset: std} = data) do
+    # 秒を含む時差はYAMLで表せないため、UTCに換算する
+    data = if rem(utc + std, 60) == 0, do: data, else: DateTime.shift_zone!(data, "Etc/UTC")
+    data |> DateTime.to_iso8601() |> String.replace("T", " ", global: false)
   end
 
   #
@@ -195,10 +202,12 @@ defmodule Exyaml.Dumper do
 
   defp number?(_line), do: false
 
-  # yamerlは、日付を含むだけの文字列や、時刻で終わる文字列も日時と判定する
+  # Exyaml 0.3.0以前は、日付を含むだけの文字列や、時刻で終わる文字列も日時と判定する
+  # 古い版でも読めるように、これらもquoteする
   defp timestamp?(line) do
     String.contains?(line, ["-", ":"]) and
-      line =~ ~r/[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}$/
+      line =~
+        ~r/[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}$|^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+$/
   end
 
   #

@@ -36,6 +36,20 @@ defmodule Exyaml do
 
   Files that contain only ASCII characters need no conversion. Do not convert a
   file that is already in UTF-8, because that would garble it.
+
+  ## Dates and times
+
+  Unquoted text that is a date or time as a whole is loaded as follows.
+
+  | YAML | Result |
+  |---|---|
+  | `2020-07-24` | `Date` |
+  | `12:34:56`, `12:34:56.5` | `Time` |
+  | `2020-07-24 12:34:56` | `NaiveDateTime` |
+  | `2020-07-24T12:34:56Z`, `2020-07-24T12:34:56+09:00` | `DateTime` in UTC |
+
+  The original offset is not kept, and digits after microseconds are dropped. A date
+  or time that does not exist, such as `2020-02-30`, is loaded as a string.
   """
   def load(device_or_path \\ :stdio)
   def load(:stdio), do: Loader.load(:stdio, {:file, "<stdin>"})
@@ -83,6 +97,12 @@ defmodule Exyaml do
 
       iex> Exyaml.loads("2000-01-01 00:00:00")
       ~N[2000-01-01 00:00:00]
+
+      iex> Exyaml.loads("2000-01-01T09:00:00+09:00")
+      ~U[2000-01-01 00:00:00Z]
+
+      iex> Exyaml.loads("due 2020-07-24")
+      "due 2020-07-24"
 
       iex> Exyaml.loads("!!binary AQIDBAU=")
       <<1, 2, 3, 4, 5>>
