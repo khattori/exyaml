@@ -176,6 +176,87 @@ bar:
     end
   end
 
+  describe "multi-line strings" do
+    for {reason, strings} <- [
+          plain: ["a\nb", "a\nb\n", "\na", "a\n\nb", "a\n  b", "a\n ", "---\na\n...\nb"],
+          trailing_newlines: ["a\n\n", "a\nb\n\n\n", "\n", "\n\n", " \n"],
+          leading_space: ["  a\nb", "\n  a\nb", " \na", "\n \n"],
+          carriage_return: ["a\r\nb", "a\r\nb\r\n", "a\rb\nc", "\r\n"],
+          byte_order_mark: ["\uFEFFa\nb", "a\n\uFEFFb"]
+        ] do
+      test "round-trip in every position: #{reason}" do
+        for string <- unquote(strings) do
+          for data <- [
+                string,
+                [string, 1],
+                %{"k" => string},
+                %{string => 1},
+                [%{"k" => [string, %{string => string}]}]
+              ] do
+            yaml = Exyaml.dumps(data)
+            assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
+          end
+        end
+      end
+    end
+
+    test "are double-quoted when a literal block cannot represent them" do
+      assert Exyaml.dumps("a\n\n") == ~S("a\n\n") <> "\n"
+      assert Exyaml.dumps("  a\nb") == ~S("  a\nb") <> "\n"
+      # libyaml rejects a literal block that starts with a tab
+      assert Exyaml.dumps("\ta\nb") == ~S("\ta\nb") <> "\n"
+      assert Exyaml.dumps("a\r\nb") == ~S("a\r\nb") <> "\n"
+    end
+
+    test "end with a single newline in the output" do
+      assert Exyaml.dumps("a\n") == "|\n  a\n"
+      assert Exyaml.dumps("a\nb\n") == "|\n  a\n  b\n"
+    end
+  end
+
+  describe "map keys" do
+    @long String.duplicate("x", 1100)
+
+    for {reason, keys} <- [
+          list: [[1], [1, 2], [[], %{}], ["a, b", "]", "it's", "true", nil, 1.5]],
+          map: [%{"a" => 1, "b" => 2}, %{"a" => [1, %{"b" => "c: d"}]}],
+          multi_line: ["a\nb", "a\r\nb\n\n", ["a\nb"], %{"a\nb" => "c\nd"}],
+          binary: [<<0, 1, 2>>, :binary.copy(<<0, 1, 2, 3>>, 40), [<<0, 1, 2>>]],
+          date: [~D[2020-01-01], [~D[2020-01-01], ~T[12:34:56], ~N[2020-01-01 00:00:00]]],
+          key_in_key: [
+            %{[1] => 2},
+            %{%{"a" => 1} => 2},
+            [%{[1] => 2}],
+            %{%{%{[1] => 2} => 3} => 4}
+          ],
+          long: [@long, @long <> "\nb", [@long], %{@long => 1}, %{[@long] => %{@long => 1}}]
+        ] do
+      @keys keys
+      test "round-trip in every position: #{reason}" do
+        for key <- @keys do
+          for data <- [%{key => 1}, %{key => [1, 2]}, [%{"k" => [%{key => %{key => "a\nb"}}]}, 1]] do
+            yaml = Exyaml.dumps(data)
+            assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
+          end
+        end
+      end
+    end
+
+    test "are written on one line" do
+      assert Exyaml.dumps(%{"a\nb" => 1}) == ~S("a\nb": 1) <> "\n"
+      assert Exyaml.dumps(%{[1, "a"] => "x"}) == ~S([1, "a"]: x) <> "\n"
+      assert Exyaml.dumps(%{%{[1] => nil} => "x"}) == "{[1]: null}: x\n"
+    end
+
+    # YAML limits keys without "? " to 1024 characters
+    test "longer than 1024 characters are explicit" do
+      key = String.duplicate("x", 1024)
+      assert Exyaml.dumps(%{key => 1}) == key <> ": 1\n"
+      assert Exyaml.dumps(%{(key <> "x") => 1}) == "? " <> key <> "x\n: 1\n"
+      assert Exyaml.dumps(%{%{@long => 1} => 2}) == ~s(? {? "#{@long}" : 1}\n: 2\n)
+    end
+  end
+
   test "strings that are safe as they are stay unquoted" do
     for string <- [
           "hello",

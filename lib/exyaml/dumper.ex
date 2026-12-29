@@ -10,6 +10,7 @@ defmodule Exyaml.Dumper do
   @bom "\uFEFF"
   @indent 2
   @wrap 76
+  @max_implicit_key 1024
   @yaml_sep "---"
   @yaml_seq "-"
   @yaml_key "?"
@@ -96,42 +97,10 @@ defmodule Exyaml.Dumper do
 
   defp do_dump(data, n) when is_binary(data) do
     if printable?(data) do
-      case String.split(data, [@nl, @cr <> @nl]) do
-        [""] ->
-          "''"
-
-        [line] ->
-          dump_line(line)
-
-        [line | rest] ->
-          #
-          # 複数行の文字列
-          #
-          # 最後に改行がコードがある場合、最後の空文字要素を取り除く
-          #
-          if List.last(rest) == "" do
-            [
-              @yaml_txt,
-              @nl,
-              indent(n),
-              line,
-              @nl
-              | List.pop_at(rest, -1)
-                |> elem(1)
-                |> Enum.map(fn l -> [indent(n), l] end)
-                |> Enum.intersperse(@nl)
-            ]
-          else
-            [
-              @yaml_txt_no_last_nl,
-              @nl,
-              indent(n),
-              line,
-              @nl
-              | Enum.map(rest, fn l -> [indent(n), l] end)
-                |> Enum.intersperse(@nl)
-            ]
-          end
+      case String.split(data, @nl) do
+        [""] -> "''"
+        [line] -> dump_line(line)
+        lines -> if literal_block?(data), do: dump_lines(lines, n), else: JSON.encode!(data)
       end
     else
       case Base.encode64(data) |> wrap(n) do
@@ -152,6 +121,34 @@ defmodule Exyaml.Dumper do
       other_type?(line) or yaml_syntax?(line) -> "'" <> String.replace(line, "'", "''") <> "'"
       true -> line
     end
+  end
+
+  #
+  # 複数行の文字列を、リテラルブロックとして出力する
+  #
+  defp dump_lines(lines, n) do
+    # 最後に改行コードがある場合、最後の空文字要素を取り除く
+    {header, lines} =
+      case List.last(lines) do
+        "" -> {@yaml_txt, List.delete_at(lines, -1)}
+        _ -> {@yaml_txt_no_last_nl, lines}
+      end
+
+    [header | Enum.map(lines, fn line -> [@nl, indent(n), line] end)]
+  end
+
+  #
+  # リテラルブロックで元の文字列を正しく表せるかどうか
+  #
+  # - CRは改行として扱われ、失われる
+  # - 最初の空でない行が空白で始まると、その空白もインデントと解釈される
+  #   （タブの場合は、libyamlでエラーになる）
+  # - 末尾の改行は、1つしか残らない
+  #
+  defp literal_block?(data) do
+    not String.contains?(data, @cr) and
+      not (data |> String.trim_leading(@nl) |> String.starts_with?([@sp, @tab])) and
+      not (data == @nl or String.ends_with?(data, @nl <> @nl))
   end
 
   #
@@ -187,11 +184,72 @@ defmodule Exyaml.Dumper do
       line in ["-", "?", "---", "..."]
   end
 
+  #
+  # マップのキーを1行で出力する
+  #
+  # yamerlは入れ子になった「? 」のキーを読めないため、複数行になるキーはフロー形式にする
+  # 「? 」を付けないキーは、YAMLの仕様で1024文字までに制限されている
+  #
   defp dump_key(key, n) do
+    text = key_text(key, n)
+
+    if byte_size(text) > @max_implicit_key,
+      do: [@yaml_key, @sp, text, @nl, indent(n - 1)],
+      else: text
+  end
+
+  defp key_text(key, n) do
     case do_dump(key, n) do
-      list when is_list(list) -> [@yaml_key, @sp | list]
       string when is_binary(string) -> string
+      _multi_line -> key |> dump_flow() |> IO.iodata_to_binary()
     end
+  end
+
+  #
+  # フロー形式で1行に出力する
+  #
+  # フロー形式では「,」や括弧も区切りになるため、文字列は常にquoteする
+  #
+  defp dump_flow(nil), do: "null"
+  defp dump_flow([]), do: "[]"
+
+  defp dump_flow([_ | _] = list) do
+    if Keyword.keyword?(list) do
+      pairs = Enum.map(list, fn pair -> ["{", dump_flow_pair(pair), "}"] end)
+      [@yaml_tag_omap, " [", Enum.intersperse(pairs, ", "), "]"]
+    else
+      ["[", list |> Enum.map(&dump_flow/1) |> Enum.intersperse(", "), "]"]
+    end
+  end
+
+  defp dump_flow(%MapSet{} = set) do
+    items = Enum.map(set, fn val -> [@yaml_key, @sp, dump_flow(val)] end)
+    [@yaml_tag_set, " {", Enum.intersperse(items, ", "), "}"]
+  end
+
+  defp dump_flow(%URI{} = uri), do: uri |> URI.to_string() |> JSON.encode!()
+
+  defp dump_flow(%{} = dict) when not is_struct(dict) do
+    ["{", dict |> Enum.map(&dump_flow_pair/1) |> Enum.intersperse(", "), "}"]
+  end
+
+  defp dump_flow(atom) when is_atom(atom) and not is_boolean(atom),
+    do: atom |> Atom.to_string() |> JSON.encode!()
+
+  defp dump_flow(data) when is_binary(data) do
+    if printable?(data),
+      do: JSON.encode!(data),
+      else: [@yaml_tag_bin, @sp, Base.encode64(data)]
+  end
+
+  defp dump_flow(data), do: do_dump(data, 0)
+
+  defp dump_flow_pair({key, val}) do
+    text = key |> dump_flow() |> IO.iodata_to_binary()
+
+    if byte_size(text) > @max_implicit_key,
+      do: [@yaml_key, @sp, text, " : ", dump_flow(val)],
+      else: [text, ": ", dump_flow(val)]
   end
 
   defp dump_val(val, n) do
