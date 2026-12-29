@@ -218,9 +218,8 @@ defmodule Exyaml do
   def dumps_all(enumerable), do: string_out_wrap(:dump_all, enumerable)
 
   defp file_in_wrap(path, fun_name) do
-    {:ok, io} = File.open(path, [:read, :utf8])
-    result = apply(Loader, fun_name, [io, {:file, Path.basename(path)}])
-    :ok = File.close(io)
+    source = {:file, Path.basename(path)}
+    {:ok, result} = File.open(path, [:read, :utf8], &apply(Loader, fun_name, [&1, source]))
     result
   end
 
@@ -229,16 +228,18 @@ defmodule Exyaml do
   end
 
   defp string_in_wrap(fun_name, text) do
-    {:ok, io} = StringIO.open(text)
-    result = apply(Loader, fun_name, [io, :string])
-    {:ok, {"", ""}} = StringIO.close(io)
+    {:ok, result} = StringIO.open(text, &apply(Loader, fun_name, [&1, :string]))
     result
   end
 
   defp string_out_wrap(fun_name, data) do
-    {:ok, io} = StringIO.open("")
-    apply(Dumper, fun_name, [io, data])
-    {:ok, {"", result}} = StringIO.close(io)
+    {:ok, result} =
+      StringIO.open("", fn io ->
+        apply(Dumper, fun_name, [io, data])
+        {"", output} = StringIO.contents(io)
+        output
+      end)
+
     result
   end
 end

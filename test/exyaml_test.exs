@@ -130,6 +130,36 @@ bar:
     end)
   end
 
+  @tag :tmp_dir
+  test "files and string devices are closed on failure", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "test.yml")
+    File.write!(path, "a: [\n")
+
+    # files monitor and string devices link to the process that opened them
+    device_pids = fn ->
+      info = Process.info(self(), [:monitored_by, :links])
+      info[:monitored_by] ++ info[:links]
+    end
+
+    for {name, fun} <- [
+          load: fn -> Exyaml.load(path) end,
+          load_all: fn -> Exyaml.load_all(path) end,
+          loads: fn -> Exyaml.loads("a: [\n") end,
+          loads_all: fn -> Exyaml.loads_all("a: [\n") end,
+          dumps: fn -> Exyaml.dumps({1, 2}) end,
+          dumps_all: fn -> Exyaml.dumps_all([1, {1, 2}]) end
+        ] do
+      before = device_pids.()
+      assert catch_error(fun.())
+
+      # a closed device may still be exiting, so wait for it to finish
+      for pid <- device_pids.() -- before do
+        ref = Process.monitor(pid)
+        assert_receive {:DOWN, ^ref, _, _, _}, 1000, "#{name} left #{inspect(pid)} open"
+      end
+    end
+  end
+
   describe "single-line strings that need quotes" do
     for {reason, strings} <- [
           null: ~w(null Null NULL ~),
