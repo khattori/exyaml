@@ -147,20 +147,11 @@ defmodule Exyaml.Dumper do
   defp dump_line(line) do
     cond do
       # CRは改行として扱われるため、エスケープできるダブルクォートを使う
-      String.contains?(line, @cr) -> double_quote(line)
+      # JSONの文字列は、YAMLのダブルクォート文字列としても読める
+      String.contains?(line, @cr) -> JSON.encode!(line)
       other_type?(line) or yaml_syntax?(line) -> "'" <> String.replace(line, "'", "''") <> "'"
       true -> line
     end
-  end
-
-  defp double_quote(line) do
-    escaped =
-      line
-      |> String.replace("\\", "\\\\")
-      |> String.replace("\"", "\\\"")
-      |> String.replace(@cr, "\\r")
-
-    "\"" <> escaped <> "\""
   end
 
   #
