@@ -18,6 +18,7 @@ defmodule Exyaml.MixProject do
       aliases: aliases(),
       test_coverage: [tool: ExCoveralls],
       package: package(),
+      docs: [extras: ["CHANGELOG.md"]],
       versioning: versioning()
     ]
   end
