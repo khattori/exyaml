@@ -129,4 +129,75 @@ bar:
       File.rm!(@test_file_path)
     end)
   end
+
+  describe "single-line strings that need quotes" do
+    for {reason, strings} <- [
+          null: ~w(null Null NULL ~),
+          bool: ~w(true True TRUE false False FALSE),
+          integer: ~w(0 123 -1 +1 017 0x1F 0o17 + 0x),
+          float: ~w(1.5 -1.5 1. .5 1e3 1.5E-3 .inf +.INF -.Inf .nan .NaN),
+          timestamp: ["2020-01-01", "12:34:56", "2020-01-01 00:00:00", "2020-01-01T00:00:00Z"],
+          # yamerl also resolves strings that merely contain a date or end with a time
+          text_with_timestamp: ["due 2020-01-01 at noon", "due at 12:34:56", "2020-99-99"],
+          mapping: ["a: b", "a:", ":", ": a", "a:\tb", "? a", "?", ":[", ":{x", ":,"],
+          sequence: ["- x", "-", "-\tx"],
+          comment: ["foo #bar", "foo\t#bar", "#foo"],
+          outer_space: [" lead", "trail ", "\tlead", "trail\t", " "],
+          indicator: ["[x", "]", "{x", "}", ",x", "*a", "&a", "!a", "|", ">", "%a", "@a", "`a"],
+          quote: ["\"q", "'q", "'", "''", "it's: x"],
+          document_marker: ["---", "--- a", "...", "... a"],
+          byte_order_mark: ["\uFEFF", "\uFEFFa", "a\uFEFFb"],
+          carriage_return: ["a\rb", "\r", "a\r\"\\b"]
+        ] do
+      test "round-trip in every position: #{reason}" do
+        for string <- unquote(strings) do
+          for data <- [
+                string,
+                [string],
+                %{"k" => string},
+                %{string => 1},
+                [%{"k" => [string, %{string => string}]}]
+              ] do
+            yaml = Exyaml.dumps(data)
+            assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
+          end
+        end
+      end
+    end
+
+    test "are single-quoted, with inner single quotes doubled" do
+      assert Exyaml.dumps("true") == "'true'\n"
+      assert Exyaml.dumps("it's: x") == "'it''s: x'\n"
+      assert Exyaml.dumps(%{"123" => "a: b"}) == "'123': 'a: b'\n"
+    end
+
+    test "are double-quoted when they contain a carriage return" do
+      assert Exyaml.dumps("a\r\"\\b") == ~S("a\r\"\\b") <> "\n"
+    end
+  end
+
+  test "strings that are safe as they are stay unquoted" do
+    for string <- [
+          "hello",
+          "foo bar",
+          "it's",
+          "日本語",
+          "voilà",
+          "a:b",
+          "a#b",
+          "-foo",
+          "--foo",
+          "?foo",
+          "https://example.com/a?b=c#d",
+          "192.168.0.1",
+          "1.2.3",
+          "3 cats",
+          "1_000",
+          "nullable",
+          "yes"
+        ] do
+      assert Exyaml.dumps(string) == string <> "\n"
+      assert Exyaml.loads(Exyaml.dumps(string)) == string
+    end
+  end
 end
