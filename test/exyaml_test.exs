@@ -218,6 +218,7 @@ bar:
     @long String.duplicate("x", 1100)
 
     for {reason, keys} <- [
+          null: [nil, [nil], %{nil => nil}],
           list: [[1], [1, 2], [[], %{}], ["a, b", "]", "it's", "true", nil, 1.5]],
           map: [%{"a" => 1, "b" => 2}, %{"a" => [1, %{"b" => "c: d"}]}],
           multi_line: ["a\nb", "a\r\nb\n\n", ["a\nb"], %{"a\nb" => "c\nd"}],
@@ -239,6 +240,17 @@ bar:
             assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
           end
         end
+      end
+    end
+
+    test "nil is written as null only when it is a key" do
+      assert Exyaml.dumps(%{nil => 1}) == "null: 1\n"
+      assert Exyaml.dumps(%{nil => nil}) == "null: \n"
+      assert Exyaml.dumps(%{"a" => nil}) == "a: \n"
+      assert Exyaml.dumps([nil, 1]) == "- \n- 1\n"
+
+      for data <- [%{nil => nil}, %{nil => 1, "null" => 2}, [%{nil => [nil]}]] do
+        assert Exyaml.loads(Exyaml.dumps(data)) == data
       end
     end
 
