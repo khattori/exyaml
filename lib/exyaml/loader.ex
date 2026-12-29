@@ -52,16 +52,22 @@ defmodule Exyaml.Loader do
   end
 
   defp stream_start(io_device, source),
-    do: {io_device, :yamerl_constr.new(source, detailed_constr: true)}
+    do: {io_device, :yamerl_constr.new(source, detailed_constr: true), 1}
 
-  defp stream_next({_io_device, nil}), do: {:halt, :ok}
+  defp stream_next({_io_device, nil, _line}), do: {:halt, :ok}
 
-  defp stream_next({io_device, parser}) do
+  defp stream_next({io_device, parser, line}) do
     {doc, parser} =
-      IO.read(io_device, :line)
-      |> do_stream(parser)
+      case IO.read(io_device, :line) do
+        # デバイスの文字コードとして不正なバイト列が含まれていた場合
+        {:error, {:no_translation, _from, _to}} ->
+          raise Exyaml.ParseError, message: "Invalid UTF-8 encoding", line: line
 
-    {doc, {io_device, parser}}
+        data ->
+          do_stream(data, parser)
+      end
+
+    {doc, {io_device, parser, line + 1}}
   end
 
   defp stream_after(:ok), do: :ok
