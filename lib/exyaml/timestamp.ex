@@ -98,15 +98,22 @@ defmodule Exyaml.Timestamp do
   #
   # LMT（地方平均時）は、時差の秒が省かれていて正しい時刻が分からないため、対象外にする
   #
+  # 「/」のない名前は、普通の単語と区別できるように、tzdataにあるものだけを認める
+  #
   defp remove_zone_name(text) do
-    if String.contains?(text, "/"),
-      do:
-        Regex.replace(
-          ~r/([-+][0-9]{2}:[0-9]{2}) (?!LMT )[-+A-Z0-9]+ [\w+-]+(\/[\w+-]+)+\z/,
-          text,
-          "\\1"
-        ),
-      else: text
+    regex =
+      ~r/^([0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?[-+][0-9]{2}:[0-9]{2})
+        \ (?!LMT\ )[-+A-Z0-9]+
+        \ (?:
+          [\w+-]+(?:\/[\w+-]+)+
+          | CET | CST6CDT | Cuba | EET | EST | EST5EDT | Egypt | Eire | GB | GB-Eire
+          | GMT | GMT[-+]?0 | Greenwich | HST | Hongkong | Iceland | Iran | Israel | Jamaica
+          | Japan | Kwajalein | Libya | MET | MST | MST7MDT | NZ | NZ-CHAT | Navajo | PRC
+          | PST8PDT | Poland | Portugal | ROC | ROK | Singapore | Turkey | UCT | UTC
+          | Universal | W-SU | WET | Zulu
+        )\z/x
+
+    Regex.replace(regex, text, "\\1")
   end
 
   defp result({:ok, value}), do: {:ok, value}

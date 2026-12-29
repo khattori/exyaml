@@ -35,6 +35,10 @@ defmodule Exyaml.TimestampTest do
           {"2020-01-01 09:00:00+09:00 JST Asia/Tokyo", ~U[2020-01-01 00:00:00Z]},
           {"2020-07-01 09:00:00.120-03:00 -03 America/Argentina/Buenos_Aires",
            ~U[2020-07-01 12:00:00.120Z]},
+          {"2020-01-01 09:00:00+09:00 JST Japan", ~U[2020-01-01 00:00:00Z]},
+          {"2020-01-01 09:00:00+01:00 CET CET", ~U[2020-01-01 08:00:00Z]},
+          {"2020-01-01 09:00:00.5-05:00 EST EST5EDT", ~U[2020-01-01 14:00:00.5Z]},
+          {"2020-01-01 09:00:00+00:00 GMT GMT+0", ~U[2020-01-01 09:00:00Z]},
           # digits after microseconds are dropped
           {"2020-01-01T12:34:56.1234567Z", ~U[2020-01-01 12:34:56.123456Z]}
         ] do
@@ -59,9 +63,12 @@ defmodule Exyaml.TimestampTest do
           "12020-01-012",
           "-0001-01-01",
           "2020-01-01 09:00:00+09:00 meeting start",
+          "2020-01-01 09:00:00+09:00 JST Meeting",
+          "2020-01-01 09:00:00+09:00 JST Japan trip",
           "2020-01-01 09:00:00 JST Asia/Tokyo",
           # the seconds of the offset are missing
           "1880-01-01 10:00:00+09:18 LMT Asia/Tokyo",
+          "1880-01-01 10:00:00+09:18 LMT Japan",
           # do not exist
           "2020-99-99",
           "2020-02-30",
