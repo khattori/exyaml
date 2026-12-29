@@ -3,7 +3,7 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
-## Unreleased
+## 0.3.0 (2026-12-29)
 
 This release fixes many values that did not survive a `dump` followed by a
 `load`. The fixes change some of the generated YAML, and files are now read and

@@ -11,7 +11,7 @@ defmodule Exyaml.MixProject do
     [
       app: :exyaml,
       description: @description,
-      version: "0.2.1",
+      version: "0.3.0",
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
