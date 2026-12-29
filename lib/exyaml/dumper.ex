@@ -6,6 +6,8 @@ defmodule Exyaml.Dumper do
   @cr "\r"
   @nl "\n"
   @sp " "
+  @tab "\t"
+  @bom "\uFEFF"
   @indent 2
   @wrap 76
   @yaml_sep "---"
@@ -17,6 +19,12 @@ defmodule Exyaml.Dumper do
   @yaml_tag_set "!!set"
   @yaml_tag_omap "!!omap"
   @yaml_tag_bin "!!binary"
+
+  # この文字列で始まる場合は、quoteが必要
+  @quote_prefixes [@sp, @tab, ",", ":,"] ++
+                    ~w([ ] { } # & * ! | > ' " % @ `) ++
+                    ~w(:[ :] :{ :}) ++
+                    for(mark <- ~w(- ? --- ...), space <- [@sp, @tab], do: mark <> space)
 
   def dump(device, data) do
     IO.puts(device, do_dump(data, 0))
@@ -93,7 +101,7 @@ defmodule Exyaml.Dumper do
           "''"
 
         [line] ->
-          line
+          dump_line(line)
 
         [line | rest] ->
           #
@@ -131,6 +139,61 @@ defmodule Exyaml.Dumper do
         list -> [@yaml_tag_bin, @sp, @yaml_txt, @nl | list]
       end
     end
+  end
+
+  #
+  # 1行の文字列を、必要な場合だけquoteして出力する
+  #
+  defp dump_line(line) do
+    cond do
+      # CRは改行として扱われるため、エスケープできるダブルクォートを使う
+      String.contains?(line, @cr) -> double_quote(line)
+      other_type?(line) or yaml_syntax?(line) -> "'" <> String.replace(line, "'", "''") <> "'"
+      true -> line
+    end
+  end
+
+  defp double_quote(line) do
+    escaped =
+      line
+      |> String.replace("\\", "\\\\")
+      |> String.replace("\"", "\\\"")
+      |> String.replace(@cr, "\\r")
+
+    "\"" <> escaped <> "\""
+  end
+
+  #
+  # quoteしないと文字列以外の型として読み込まれるかどうか（yamerlの判定に合わせる）
+  #
+  defp other_type?(line) do
+    line in ~w(null Null NULL ~ true True TRUE false False FALSE) or
+      number?(line) or timestamp?(line)
+  end
+
+  # 正規表現は遅いため、数値になりうる文字で始まる場合だけ調べる
+  defp number?(<<c, _rest::binary>> = line) when c in ~c"+-.0123456789" do
+    line =~ ~r/^[-+]?(0x[0-9a-fA-F]*|0o[0-7]*|[0-9]*)$/ or
+      line =~ ~r/^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$/ or
+      line =~ ~r/^([-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN))$/
+  end
+
+  defp number?(_line), do: false
+
+  # yamerlは、日付を含むだけの文字列や、時刻で終わる文字列も日時と判定する
+  defp timestamp?(line) do
+    String.contains?(line, ["-", ":"]) and
+      line =~ ~r/[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}$/
+  end
+
+  #
+  # quoteしないとYAMLの構文として解釈されるかどうか
+  #
+  defp yaml_syntax?(line) do
+    String.starts_with?(line, @quote_prefixes) or
+      String.ends_with?(line, [@sp, @tab, @yaml_val]) or
+      String.contains?(line, [": ", ":\t", " #", "\t#", @bom]) or
+      line in ["-", "?", "---", "..."]
   end
 
   defp dump_key(key, n) do
