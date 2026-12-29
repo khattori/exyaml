@@ -214,6 +214,40 @@ bar:
     end
   end
 
+  describe "atoms and URIs" do
+    @strings ["", "a: b", "a #b", "#a", "123", "null", "True", "- a", "a\nb", "a\n\n", "\v"] ++
+               ["foo", "日本語", "it's", "Elixir.Foo.Bar", "2020-01-01", "[a, b]"]
+
+    test "load back as strings in every position" do
+      for string <- @strings, value <- [String.to_atom(string), %URI{path: string}] do
+        for {data, loaded} <- [
+              {value, string},
+              {[value, 1], [string, 1]},
+              {%{"k" => value}, %{"k" => string}},
+              {%{value => 1}, %{string => 1}},
+              {%{[value] => %{value => value}}, %{[string] => %{string => string}}}
+            ] do
+          yaml = Exyaml.dumps(data)
+          assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+        end
+      end
+    end
+
+    test "are dumped like the same string" do
+      for string <- @strings do
+        assert Exyaml.dumps(String.to_atom(string)) == Exyaml.dumps(string)
+        assert Exyaml.dumps(%URI{path: string}) == Exyaml.dumps(string)
+      end
+
+      assert Exyaml.dumps("a b": 1, "c: d": 2) == "!!omap\n- a b: 1\n- 'c: d': 2\n"
+    end
+
+    test "nil and booleans are not quoted" do
+      assert Exyaml.dumps([true, false, nil]) == "- true\n- false\n- \n"
+      assert Exyaml.dumps(%{[true, nil] => false}) == "[true, null]: false\n"
+    end
+  end
+
   describe "map keys" do
     @long String.duplicate("x", 1100)
 
