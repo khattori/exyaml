@@ -198,6 +198,9 @@ defmodule Exyaml.Dumper do
       else: text
   end
 
+  # 値と同じ空文字にすると、行が「:」で始まり、yamerlが読めないことがある
+  defp key_text(nil, _n), do: "null"
+
   defp key_text(key, n) do
     case do_dump(key, n) do
       string when is_binary(string) -> string
