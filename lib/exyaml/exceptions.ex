@@ -5,7 +5,6 @@ defmodule Exyaml.ParseError do
   def message(me), do: "#{me.message}: line #{me.line}, col #{me.col}"
 end
 
-
 defmodule Exyaml.DocumentError do
   defexception message: "document error"
   def message(me), do: me.message

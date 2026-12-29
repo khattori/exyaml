@@ -18,7 +18,7 @@ defmodule Exyaml.MixProject do
       aliases: aliases(),
       test_coverage: [tool: ExCoveralls],
       package: package(),
-      versioning: versioning(),
+      versioning: versioning()
     ]
   end
 
@@ -55,13 +55,13 @@ defmodule Exyaml.MixProject do
     [
       maintainers: ["Kenta Hattori"],
       licenses: ["MIT"],
-      links: %{ "Github" => "https://github.com/khattori/exyaml" }
+      links: %{"Github" => "https://github.com/khattori/exyaml"}
     ]
   end
 
   defp versioning do
     [
-      annotate:   true,
+      annotate: true,
       annotation: "new version %s",
       commit_msg: "new version %s",
       tag_prefix: "v"
