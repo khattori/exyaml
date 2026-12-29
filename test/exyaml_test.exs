@@ -42,7 +42,8 @@ bar:
     :ok = Exyaml.dump(@test_file_path, "hello")
     {:ok, io} = File.open(@test_file_path)
     assert "hello\n" == IO.read(io, :eof)
-    on_exit (fn ->
+
+    on_exit(fn ->
       File.close(io)
       File.rm!(@test_file_path)
     end)
@@ -56,7 +57,8 @@ bar:
     :ok = Exyaml.dump_all(@test_file_path, ["hello", "world"])
     {:ok, io} = File.open(@test_file_path)
     assert "---\nhello\n---\nworld\n" == IO.read(io, :eof)
-    on_exit (fn ->
+
+    on_exit(fn ->
       File.close(io)
       File.rm!(@test_file_path)
     end)
@@ -68,9 +70,9 @@ bar:
 
   test "load from stdin" do
     assert capture_io("test", fn ->
-      result = Exyaml.load()
-      IO.puts("result: " <> result)
-    end) == "result: test\n"
+             result = Exyaml.load()
+             IO.puts("result: " <> result)
+           end) == "result: test\n"
   end
 
   test "load from device" do
@@ -79,7 +81,8 @@ bar:
     :ok = File.close(io)
     {:ok, io} = File.open(@test_file_path)
     assert 1 == Exyaml.load(io)
-    on_exit (fn ->
+
+    on_exit(fn ->
       :ok = File.close(io)
       File.rm!(@test_file_path)
     end)
@@ -90,16 +93,17 @@ bar:
     IO.write(io, "1")
     :ok = File.close(io)
     assert 1 == Exyaml.load(@test_file_path)
-    on_exit (fn ->
+
+    on_exit(fn ->
       File.rm!(@test_file_path)
     end)
   end
 
   test "load_all from stdin" do
     assert capture_io("test", fn ->
-      [result] = Exyaml.load_all() |> Enum.to_list()
-      IO.puts("result: " <> result)
-    end) == "result: test\n"
+             [result] = Exyaml.load_all() |> Enum.to_list()
+             IO.puts("result: " <> result)
+           end) == "result: test\n"
   end
 
   test "load_all from device" do
@@ -108,7 +112,8 @@ bar:
     :ok = File.close(io)
     {:ok, io} = File.open(@test_file_path)
     assert ["Hello world!"] == Exyaml.load_all(io)
-    on_exit (fn ->
+
+    on_exit(fn ->
       :ok = File.close(io)
       File.rm!(@test_file_path)
     end)
@@ -119,7 +124,8 @@ bar:
     IO.write(io, "Hello\nworld!\n")
     :ok = File.close(io)
     assert ["Hello world!"] == Exyaml.load_all(@test_file_path)
-    on_exit (fn ->
+
+    on_exit(fn ->
       File.rm!(@test_file_path)
     end)
   end

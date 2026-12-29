@@ -6,7 +6,7 @@ defmodule Exyaml do
   alias Exyaml.Dumper
   alias Exyaml.Loader
 
-  @version Mix.Project.config[:version]
+  @version Mix.Project.config()[:version]
 
   @doc """
   Get version.
@@ -110,7 +110,10 @@ defmodule Exyaml do
   Dump enumerable data into device or file as multiple documents.
   """
   def dump_all(device_or_path \\ :stdio, data)
-  def dump_all(path, enumerable) when is_binary(path), do: file_out_wrap(path, :dump_all, enumerable)
+
+  def dump_all(path, enumerable) when is_binary(path),
+    do: file_out_wrap(path, :dump_all, enumerable)
+
   def dump_all(device, enumerable), do: Dumper.dump_all(device, enumerable)
 
   @doc ~S"""
