@@ -14,13 +14,11 @@ defmodule Exyaml.Loader do
 
   #
   # Yamerl初期化
-  # ---
-  #   デフォルトでtimestampを認識するように設定しておく
   #
-  def init() do
-    Application.ensure_loaded(:yamerl)
-    :yamerl_app.set_param(:node_mods, [:yamerl_node_timestamp])
-  end
+  def init(), do: Application.ensure_loaded(:yamerl)
+
+  # yamerlの全体の設定は変えずに、日時を認識するモジュールをパーサごとに指定する
+  @parser_options [detailed_constr: true, node_mods: [Exyaml.Timestamp]]
 
   #
   # 単一のYAMLドキュメントをロードする
@@ -52,7 +50,7 @@ defmodule Exyaml.Loader do
   end
 
   defp stream_start(io_device, source),
-    do: {io_device, :yamerl_constr.new(source, detailed_constr: true), 1}
+    do: {io_device, :yamerl_constr.new(source, @parser_options), 1}
 
   defp stream_next({_io_device, nil, _line}), do: {:halt, :ok}
 
@@ -138,7 +136,7 @@ defmodule Exyaml.Loader do
   defp parser_restart(parser, last_data \\ "") do
     {doc, nil} = parser_next(parser, last_data, nil)
     source = get_parser_source(parser)
-    parser = :yamerl_constr.new(source, detailed_constr: true)
+    parser = :yamerl_constr.new(source, @parser_options)
     {doc, parser}
   end
 
@@ -153,29 +151,7 @@ defmodule Exyaml.Loader do
   defp node_to_term({:yamerl_bool, :yamerl_node_bool, _tag, _pos, bool}), do: bool
   defp node_to_term({:yamerl_binary, :yamerl_node_binary, _tag, _pos, bin}), do: bin
 
-  defp node_to_term(
-         {:yamerl_timestamp, :yamerl_node_timestamp, _tag, _pos, year, month, day, :undefined,
-          :undefined, :undefined, _frac, _tz}
-       ) do
-    {:ok, date} = Date.new(year, month, day)
-    date
-  end
-
-  defp node_to_term(
-         {:yamerl_timestamp, :yamerl_node_timestamp, _tag, _pos, :undefined, :undefined,
-          :undefined, hour, minute, second, _frac, _tz}
-       ) do
-    {:ok, time} = Time.new(hour, minute, second)
-    time
-  end
-
-  defp node_to_term(
-         {:yamerl_timestamp, :yamerl_node_timestamp, _tag, _pos, year, month, day, hour, minute,
-          second, _frac, _tz}
-       ) do
-    {:ok, date_time} = NaiveDateTime.new(year, month, day, hour, minute, second)
-    date_time
-  end
+  defp node_to_term({:exyaml_timestamp, Exyaml.Timestamp, _tag, _pos, value}), do: value
 
   defp node_to_term({:yamerl_seq, :yamerl_node_seq, _tag, _pos, seq, _count}),
     do: Enum.map(seq, &node_to_term/1)

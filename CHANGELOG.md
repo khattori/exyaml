@@ -3,6 +3,46 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Incompatible changes
+
+- Dates and times are loaded differently. Code that expects a `NaiveDateTime` for a
+  date with a time zone has to handle a `DateTime`, for example with
+  `DateTime.to_naive/1`. Mind that the value is converted to UTC, so map keys that
+  stand for the same time in different time zones become one key.
+  ([#17](https://github.com/khattori/exyaml/issues/17))
+
+  | YAML | 0.3.0 | Now |
+  |---|---|---|
+  | `2020-01-01T09:00:00Z` | `~N[2020-01-01 09:00:00]` | `~U[2020-01-01 09:00:00Z]` |
+  | `2020-01-01T09:00:00+09:00` | `~N[2020-01-01 09:00:00]` | `~U[2020-01-01 00:00:00Z]` |
+  | `2020-01-01 09:00:00.5` | `~N[2020-01-01 09:00:00]` | `~N[2020-01-01 09:00:00.5]` |
+  | `09:00:00.5` | `"09:00:00.5"` | `~T[09:00:00.5]` |
+  | `due 2020-01-01 at noon` | `~D[2020-01-01]` | `"due 2020-01-01 at noon"` |
+  | `2020-02-30` | `MatchError` | `"2020-02-30"` |
+
+- A `DateTime` that is not in UTC is dumped without the name of the time zone:
+  `2020-01-01 09:00:00+09:00` instead of `2020-01-01 09:00:00+09:00 JST Asia/Tokyo`.
+  Both notations are loaded as the same time in UTC, except that the result is a
+  string if the year in UTC does not have four digits, or if the old notation has the
+  abbreviation `LMT`, because it lacks the seconds of the offset. A few other historical
+  offsets also have seconds, such as `AMT Europe/Amsterdam` in 1930. Their old notation
+  is loaded with a time that is off by less than a minute. The output for UTC does not
+  change.
+  ([#17](https://github.com/khattori/exyaml/issues/17))
+- Strings such as `"09:00:00.5"` are quoted, because they would be loaded as a time.
+  ([#17](https://github.com/khattori/exyaml/issues/17))
+- Exyaml no longer changes the `node_mods` setting of the `yamerl` application. Code
+  that uses yamerl directly and relied on it for timestamps has to set it itself.
+  ([#17](https://github.com/khattori/exyaml/issues/17))
+
+### Fixed
+
+- Time zones and fractional seconds are no longer lost, and text that merely contains
+  a date or time is loaded as a string.
+  ([#17](https://github.com/khattori/exyaml/issues/17))
+
 ## 0.3.0 (2026-12-29)
 
 This release fixes many values that did not survive a `dump` followed by a

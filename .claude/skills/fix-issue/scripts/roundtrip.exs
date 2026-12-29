@@ -21,8 +21,10 @@ words =
   ~w(null Null NULL ~ true True TRUE false False FALSE yes no on off --- ... <<) ++
     for(sign <- ["", "+", "-"], inf <- ~w(.inf .Inf .INF), do: sign <> inf) ++
     ~w(.nan .NaN .NAN 0x 0o 0x1f -0x1F 0o17 +1 -1.5 1.5 1. 1e3 1.5E-3 1:30) ++
-    ~w(12:34:56 2020-01-01 2020-01-01T00:00:00Z) ++
-    ["at 12:34:56", "2020-01-01 00:00:00", "due 2020-01-01 at noon"]
+    ~w(12:34:56 12:34:56.5 2020-01-01 2020-02-30 2020-01-01T00:00:00Z) ++
+    ~w(2020-01-01T00:00:00.5+09:00) ++
+    ["at 12:34:56", "2020-01-01 00:00:00", "due 2020-01-01 at noon"] ++
+    ["2020-01-01 09:00:00+09:00 JST Asia/Tokyo", "2020-01-01 09:00:00+09:00 JST Japan"]
 
 # Around the limits for keys and for wrapping Base64
 long =
@@ -43,6 +45,11 @@ multi_line =
 numbers =
   [0, 1, -1, 12_345_678_901_234_567_890, -12_345_678_901_234_567_890] ++
     [0.1, 1.0, -1.5, 1.0e-7, -2.5e-10, 1.0e20, 123_456.789, 5.0e-324, 1.7976931348623157e308]
+
+dates_and_times =
+  [~D[2020-01-01], ~T[12:34:56], ~T[12:34:56.050], ~T[00:00:00.000000]] ++
+    [~N[2020-01-01 12:34:56], ~N[2020-01-01 12:34:56.123456]] ++
+    [~U[2020-01-01 12:34:56Z], ~U[2020-01-01 12:34:56.120Z]]
 
 # The same data is written differently depending on where it stands
 positions = [
@@ -83,7 +90,7 @@ end
 :rand.seed(:exsss, {1, 2, 3})
 
 values =
-  for data <- Enum.uniq(words ++ long ++ one_line ++ multi_line) ++ numbers,
+  for data <- Enum.uniq(words ++ long ++ one_line ++ multi_line) ++ numbers ++ dates_and_times,
       {position, build} <- positions do
     {{position, first.(data)}, build.(data)}
   end ++
