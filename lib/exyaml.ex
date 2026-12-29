@@ -48,8 +48,10 @@ defmodule Exyaml do
   | `2020-07-24 12:34:56` | `NaiveDateTime` |
   | `2020-07-24T12:34:56Z`, `2020-07-24T12:34:56+09:00` | `DateTime` in UTC |
 
-  The original offset is not kept, and digits after microseconds are dropped. A date
-  or time that does not exist, such as `2020-02-30`, is loaded as a string.
+  The original offset is not kept, so map keys that stand for the same time in
+  different time zones become one key. Digits after microseconds are dropped. A date
+  or time that does not exist, such as `2020-02-30`, or whose year in UTC does not
+  have four digits is loaded as a string.
   """
   def load(device_or_path \\ :stdio)
   def load(:stdio), do: Loader.load(:stdio, {:file, "<stdin>"})

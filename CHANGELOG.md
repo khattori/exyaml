@@ -9,7 +9,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 - Dates and times are loaded differently. Code that expects a `NaiveDateTime` for a
   date with a time zone has to handle a `DateTime`, for example with
-  `DateTime.to_naive/1`. Mind that the value is converted to UTC.
+  `DateTime.to_naive/1`. Mind that the value is converted to UTC, so map keys that
+  stand for the same time in different time zones become one key.
   ([#17](https://github.com/khattori/exyaml/issues/17))
 
   | YAML | 0.3.0 | Now |
@@ -23,7 +24,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 - A `DateTime` that is not in UTC is dumped without the name of the time zone:
   `2020-01-01 09:00:00+09:00` instead of `2020-01-01 09:00:00+09:00 JST Asia/Tokyo`.
-  It is loaded back as the same time in UTC. The output for UTC does not change.
+  Both notations are loaded as the same time in UTC, except that the result is a
+  string if the year in UTC does not have four digits, or if the old notation has the
+  abbreviation `LMT`, because it lacks the seconds of the offset. The output for UTC
+  does not change.
   ([#17](https://github.com/khattori/exyaml/issues/17))
 - Strings such as `"09:00:00.5"` are quoted, because they would be loaded as a time.
   ([#17](https://github.com/khattori/exyaml/issues/17))

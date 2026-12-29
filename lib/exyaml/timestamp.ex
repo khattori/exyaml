@@ -15,21 +15,37 @@ defmodule Exyaml.Timestamp do
 
   def node_pres(node), do: elem(node, 3)
 
-  # タグもquoteもない文字列だけを調べる。速度のため、先頭の2文字で絞り込む
+  # タグもquoteもない文字列だけを調べる
   def try_construct_token(
-        _constr,
-        _node,
+        constr,
+        node,
         {:yamerl_scalar, _line, _col, {:yamerl_tag, _, _, {:non_specific, ~c"?"}}, _style, _sub,
-         [c1, c2 | _] = text} = token
-      )
-      when c1 in ?0..?9 and c2 in ?0..?9 do
-    case parse(List.to_string(text)) do
+         text} = token
+      ) do
+    case parse_chars(text) do
       {:ok, value} -> {:finished, new_node(token, value)}
-      :error -> :unrecognized
+      :error -> keep_string(constr, node, token)
     end
   end
 
   def try_construct_token(_constr, _node, _token), do: :unrecognized
+
+  # 速度のため、先頭の2文字で絞り込む
+  defp parse_chars([c1, c2 | _] = text) when c1 in ?0..?9 and c2 in ?0..?9,
+    do: text |> List.to_string() |> parse()
+
+  defp parse_chars(_text), do: :error
+
+  #
+  # yamerl全体の設定でyamerl_node_timestampが有効な場合、このモジュールの後に呼ばれて、
+  # 日付を含むだけの文字列なども日時と判定するため、ここで文字列に確定する
+  #
+  defp keep_string(constr, node, token) do
+    if :yamerl_node_timestamp in :yamerl_app.get_param(:node_mods) and
+         :yamerl_node_timestamp.try_construct_token(constr, node, token) != :unrecognized,
+       do: :yamerl_node_str.construct_token(constr, node, token),
+       else: :unrecognized
+  end
 
   # yamerlが必須としている関数。独自のタグを明示した場合にだけ呼ばれる
   def construct_token(_constr, _node, {:yamerl_scalar, line, col, _, _, _, text} = token) do
@@ -66,6 +82,8 @@ defmodule Exyaml.Timestamp do
         | ([0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?)
       )\z/x
 
+    text = remove_zone_name(text)
+
     case Regex.run(regex, text, capture: :all_but_first) do
       [date] -> date |> Date.from_iso8601() |> result()
       [date, time] -> (date <> "T" <> time) |> NaiveDateTime.from_iso8601() |> result()
@@ -73,6 +91,22 @@ defmodule Exyaml.Timestamp do
       ["", "", "", time] -> time |> Time.from_iso8601() |> result()
       nil -> :error
     end
+  end
+
+  #
+  # Exyaml 0.3.0以前は、UTC以外のDateTimeの時差の後ろに、「 JST Asia/Tokyo」のような名前を付けていた
+  #
+  # LMT（地方平均時）は、時差の秒が省かれていて正しい時刻が分からないため、対象外にする
+  #
+  defp remove_zone_name(text) do
+    if String.contains?(text, "/"),
+      do:
+        Regex.replace(
+          ~r/([-+][0-9]{2}:[0-9]{2}) (?!LMT )[-+A-Z0-9]+ [\w+-]+(\/[\w+-]+)+\z/,
+          text,
+          "\\1"
+        ),
+      else: text
   end
 
   defp result({:ok, value}), do: {:ok, value}

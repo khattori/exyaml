@@ -1,5 +1,6 @@
 defmodule Exyaml.TimestampTest do
-  use ExUnit.Case, async: true
+  # not async: a test changes the settings of yamerl
+  use ExUnit.Case
 
   @jst %DateTime{
     year: 2020,
@@ -30,6 +31,10 @@ defmodule Exyaml.TimestampTest do
           {"2020-01-01 09:00:00 +9", ~U[2020-01-01 00:00:00Z]},
           {"2020-01-01 09:00:00 -5:30", ~U[2020-01-01 14:30:00Z]},
           {"2020-01-01T09:00:00-00:00", ~U[2020-01-01 09:00:00Z]},
+          # written by Exyaml 0.3.0 or earlier
+          {"2020-01-01 09:00:00+09:00 JST Asia/Tokyo", ~U[2020-01-01 00:00:00Z]},
+          {"2020-07-01 09:00:00.120-03:00 -03 America/Argentina/Buenos_Aires",
+           ~U[2020-07-01 12:00:00.120Z]},
           # digits after microseconds are dropped
           {"2020-01-01T12:34:56.1234567Z", ~U[2020-01-01 12:34:56.123456Z]}
         ] do
@@ -53,6 +58,10 @@ defmodule Exyaml.TimestampTest do
           "2020-01-01T12:34:56Zulu",
           "12020-01-012",
           "-0001-01-01",
+          "2020-01-01 09:00:00+09:00 meeting start",
+          "2020-01-01 09:00:00 JST Asia/Tokyo",
+          # the seconds of the offset are missing
+          "1880-01-01 10:00:00+09:18 LMT Asia/Tokyo",
           # do not exist
           "2020-99-99",
           "2020-02-30",
@@ -78,6 +87,19 @@ defmodule Exyaml.TimestampTest do
     test "does not change the settings of yamerl" do
       Exyaml.loads("2020-01-01")
       assert Application.fetch_env!(:yamerl, :node_mods) == []
+    end
+
+    test "does not depend on whether yamerl_node_timestamp is enabled for yamerl" do
+      Application.put_env(:yamerl, :node_mods, [:yamerl_node_timestamp])
+      on_exit(fn -> Application.put_env(:yamerl, :node_mods, []) end)
+
+      for text <- ["due 2020-01-01 at noon", "at 12:34:56", "2020-02-30", "log-2020-01-01.txt"] do
+        assert Exyaml.loads(text) == text
+        assert Exyaml.loads("- #{text}: [#{text}]") == [%{text => [text]}]
+      end
+
+      assert Exyaml.loads("[2020-01-01, 12:34:56.5, 12, a, null, true]") ==
+               [~D[2020-01-01], ~T[12:34:56.5], 12, "a", nil, true]
     end
   end
 
