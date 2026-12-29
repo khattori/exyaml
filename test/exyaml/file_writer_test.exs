@@ -12,7 +12,7 @@ defmodule Exyaml.FileWriterTest do
 
   test "a failure keeps the file and leaves nothing behind", %{tmp_dir: dir, path: path} do
     # an open file monitors the process that opened it
-    monitors = Process.info(self(), :monitored_by)
+    file_pids = fn -> self() |> Process.info(:monitored_by) |> elem(1) end
 
     # {1, 2} is not supported, so dumping it raises an error
     for dump <- [
@@ -20,10 +20,16 @@ defmodule Exyaml.FileWriterTest do
           fn -> Exyaml.dump_all(path, ["new", {1, 2}]) end,
           fn -> Exyaml.dump_all(path, Stream.map([1, 0], &div(1, &1))) end
         ] do
+      before = file_pids.()
       assert catch_error(dump.())
       assert File.read!(path) == "old: data\n"
       assert File.ls!(dir) == ["test.yml"]
-      assert Process.info(self(), :monitored_by) == monitors
+
+      # a closed file may still be exiting, so wait for it to finish
+      for pid <- file_pids.() -- before do
+        ref = Process.monitor(pid)
+        assert_receive {:DOWN, ^ref, _, _, _}, 1000, "#{inspect(pid)} is still open"
+      end
     end
   end
 
