@@ -214,25 +214,47 @@ bar:
     end
   end
 
-  test "keys that take several lines round-trip" do
-    long_binary = :binary.copy(<<0, 1, 2, 3>>, 40)
+  describe "map keys" do
+    @long String.duplicate("x", 1100)
 
-    for key <- [[1], [1, 2], %{"a" => 1, "b" => 2}, long_binary, [%{"a\nb" => [1, 2]}]] do
-      for data <- [%{key => 1}, %{key => [1, 2]}, %{"k" => [%{key => %{key => "a\nb"}}]}] do
-        yaml = Exyaml.dumps(data)
-        assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
+    for {reason, keys} <- [
+          list: [[1], [1, 2], [[], %{}], ["a, b", "]", "it's", "true", nil, 1.5]],
+          map: [%{"a" => 1, "b" => 2}, %{"a" => [1, %{"b" => "c: d"}]}],
+          multi_line: ["a\nb", "a\r\nb\n\n", ["a\nb"], %{"a\nb" => "c\nd"}],
+          binary: [<<0, 1, 2>>, :binary.copy(<<0, 1, 2, 3>>, 40), [<<0, 1, 2>>]],
+          date: [~D[2020-01-01], [~D[2020-01-01], ~T[12:34:56], ~N[2020-01-01 00:00:00]]],
+          key_in_key: [
+            %{[1] => 2},
+            %{%{"a" => 1} => 2},
+            [%{[1] => 2}],
+            %{%{%{[1] => 2} => 3} => 4}
+          ],
+          long: [@long, @long <> "\nb", [@long], %{@long => 1}, %{[@long] => %{@long => 1}}]
+        ] do
+      @keys keys
+      test "round-trip in every position: #{reason}" do
+        for key <- @keys do
+          for data <- [%{key => 1}, %{key => [1, 2]}, [%{"k" => [%{key => %{key => "a\nb"}}]}, 1]] do
+            yaml = Exyaml.dumps(data)
+            assert {yaml, Exyaml.loads(yaml)} == {yaml, data}
+          end
+        end
       end
     end
 
-    assert Exyaml.dumps(%{[1, 2] => "x"}) == "? - 1\n  - 2\n: x\n"
-  end
+    test "are written on one line" do
+      assert Exyaml.dumps(%{"a\nb" => 1}) == ~S("a\nb": 1) <> "\n"
+      assert Exyaml.dumps(%{[1, "a"] => "x"}) == ~S([1, "a"]: x) <> "\n"
+      assert Exyaml.dumps(%{%{[1] => nil} => "x"}) == "{[1]: null}: x\n"
+    end
 
-  test "multi-line string keys are double-quoted" do
-    assert Exyaml.dumps(%{"a\nb" => 1}) == ~S("a\nb": 1) <> "\n"
-
-    # yamerl cannot load a "? " key nested in another "? " key
-    data = %{%{"a\nb" => "c\nd"} => 1}
-    assert Exyaml.loads(Exyaml.dumps(data)) == data
+    # YAML limits keys without "? " to 1024 characters
+    test "longer than 1024 characters are explicit" do
+      key = String.duplicate("x", 1024)
+      assert Exyaml.dumps(%{key => 1}) == key <> ": 1\n"
+      assert Exyaml.dumps(%{(key <> "x") => 1}) == "? " <> key <> "x\n: 1\n"
+      assert Exyaml.dumps(%{%{@long => 1} => 2}) == ~s(? {? "#{@long}" : 1}\n: 2\n)
+    end
   end
 
   test "strings that are safe as they are stay unquoted" do

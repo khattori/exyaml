@@ -10,6 +10,7 @@ defmodule Exyaml.Dumper do
   @bom "\uFEFF"
   @indent 2
   @wrap 76
+  @max_implicit_key 1024
   @yaml_sep "---"
   @yaml_seq "-"
   @yaml_key "?"
@@ -183,20 +184,72 @@ defmodule Exyaml.Dumper do
       line in ["-", "?", "---", "..."]
   end
 
+  #
+  # マップのキーを1行で出力する
+  #
+  # yamerlは入れ子になった「? 」のキーを読めないため、複数行になるキーはフロー形式にする
+  # 「? 」を付けないキーは、YAMLの仕様で1024文字までに制限されている
+  #
   defp dump_key(key, n) do
+    text = key_text(key, n)
+
+    if byte_size(text) > @max_implicit_key,
+      do: [@yaml_key, @sp, text, @nl, indent(n - 1)],
+      else: text
+  end
+
+  defp key_text(key, n) do
     case do_dump(key, n) do
-      string when is_binary(string) ->
-        string
-
-      # 複数行の文字列
-      # yamerlは入れ子になった「? 」のキーを読めないため、quoteして1行にする
-      [header | _] when header in [@yaml_txt, @yaml_txt_no_last_nl] ->
-        JSON.encode!(key)
-
-      # リストや辞書など。値と混ざらないように、改行で区切る
-      list ->
-        [@yaml_key, @sp, list, @nl, indent(n - 1)]
+      string when is_binary(string) -> string
+      _multi_line -> key |> dump_flow() |> IO.iodata_to_binary()
     end
+  end
+
+  #
+  # フロー形式で1行に出力する
+  #
+  # フロー形式では「,」や括弧も区切りになるため、文字列は常にquoteする
+  #
+  defp dump_flow(nil), do: "null"
+  defp dump_flow([]), do: "[]"
+
+  defp dump_flow([_ | _] = list) do
+    if Keyword.keyword?(list) do
+      pairs = Enum.map(list, fn pair -> ["{", dump_flow_pair(pair), "}"] end)
+      [@yaml_tag_omap, " [", Enum.intersperse(pairs, ", "), "]"]
+    else
+      ["[", list |> Enum.map(&dump_flow/1) |> Enum.intersperse(", "), "]"]
+    end
+  end
+
+  defp dump_flow(%MapSet{} = set) do
+    items = Enum.map(set, fn val -> [@yaml_key, @sp, dump_flow(val)] end)
+    [@yaml_tag_set, " {", Enum.intersperse(items, ", "), "}"]
+  end
+
+  defp dump_flow(%URI{} = uri), do: uri |> URI.to_string() |> JSON.encode!()
+
+  defp dump_flow(%{} = dict) when not is_struct(dict) do
+    ["{", dict |> Enum.map(&dump_flow_pair/1) |> Enum.intersperse(", "), "}"]
+  end
+
+  defp dump_flow(atom) when is_atom(atom) and not is_boolean(atom),
+    do: atom |> Atom.to_string() |> JSON.encode!()
+
+  defp dump_flow(data) when is_binary(data) do
+    if printable?(data),
+      do: JSON.encode!(data),
+      else: [@yaml_tag_bin, @sp, Base.encode64(data)]
+  end
+
+  defp dump_flow(data), do: do_dump(data, 0)
+
+  defp dump_flow_pair({key, val}) do
+    text = key |> dump_flow() |> IO.iodata_to_binary()
+
+    if byte_size(text) > @max_implicit_key,
+      do: [@yaml_key, @sp, text, " : ", dump_flow(val)],
+      else: [text, ": ", dump_flow(val)]
   end
 
   defp dump_val(val, n) do
