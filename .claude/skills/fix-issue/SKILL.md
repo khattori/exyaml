@@ -58,8 +58,11 @@ issue の解決に必要な範囲に絞る。別の問題を見つけたら、�
 ```bash
 mix format
 mix test
+MIX_ENV=test mix dialyzer
 git diff
 ```
+
+Dialyzer の初回実行は、解析用データ(PLT)の作成に1分ほどかかる。警告が出たら原因を直す。誤検知と判断した場合も、無視設定を黙って足さずにユーザーに相談する。
 
 `mix.exs` は Elixir `~> 1.18` を宣言しているので、1.19 以降にしかない関数は使わない。バージョン番号は変更しない(release スキルで行う)。
 
@@ -77,7 +80,7 @@ gh pr checks --watch
 
 本文は日本語で、概要、原因、変更点、互換性への影響、テスト内容を書き、`Fixes #<番号>` を含める(マージ時に issue が閉じる)。
 
-必須チェックは `Build and test (minimum)` と `Build and test (latest)`。作成直後はチェックが未登録で `gh pr checks` がエラーになることがあるので、少し待って再実行する。失敗したら `gh run view <run-id> --log-failed` で原因を調べる。
+`Build and test (minimum)`、`Build and test (latest)`、`Dialyzer` のすべてが成功してからマージする。作成直後はチェックが未登録で `gh pr checks` がエラーになることがあるので、少し待って再実行する。失敗したら `gh run view <run-id> --log-failed` で原因を調べる。
 
 ### 7. マージの確認を取る
 
