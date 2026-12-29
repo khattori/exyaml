@@ -22,5 +22,8 @@ erl_crash.dump
 # Ignore package tarball (built via "mix hex.build").
 exyaml-*.tar
 
+# Temporary files created by tests that use the :tmp_dir tag.
+/tmp/
+
 # Ignore emacs backup files.
 *~

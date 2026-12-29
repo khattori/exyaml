@@ -101,6 +101,8 @@ defmodule Exyaml do
 
   @doc ~S"""
   Dump data into device or file.
+
+  When a path is given, the file is written in UTF-8.
   """
   def dump(device_or_path \\ :stdio, data)
   def dump(path, data) when is_binary(path), do: file_out_wrap(path, :dump, data)
@@ -108,6 +110,8 @@ defmodule Exyaml do
 
   @doc ~S"""
   Dump enumerable data into device or file as multiple documents.
+
+  When a path is given, the file is written in UTF-8.
   """
   def dump_all(device_or_path \\ :stdio, data)
 
@@ -189,14 +193,14 @@ defmodule Exyaml do
   def dumps_all(enumerable), do: string_out_wrap(:dump_all, enumerable)
 
   defp file_in_wrap(path, fun_name) do
-    {:ok, io} = File.open(path)
+    {:ok, io} = File.open(path, [:read, :utf8])
     result = apply(Loader, fun_name, [io, {:file, Path.basename(path)}])
     :ok = File.close(io)
     result
   end
 
   defp file_out_wrap(path, fun_name, data) do
-    {:ok, io} = File.open(path, [:write])
+    {:ok, io} = File.open(path, [:write, :utf8])
     apply(Dumper, fun_name, [io, data])
     :ok = File.close(io)
   end

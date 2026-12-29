@@ -200,4 +200,53 @@ bar:
       assert Exyaml.loads(Exyaml.dumps(string)) == string
     end
   end
+
+  describe "UTF-8 files" do
+    @describetag :tmp_dir
+
+    # é is in Latin-1, 日本語 needs three bytes per character, and 😀 needs four
+    @utf8_data %{"日本語" => ["é", "日本語", "😀", "1行目\n2行目"], "ascii" => 1}
+
+    setup %{tmp_dir: tmp_dir}, do: {:ok, path: Path.join(tmp_dir, "test.yml")}
+
+    test "dump writes UTF-8 bytes", %{path: path} do
+      for string <- ["é", "日本語", "😀"] do
+        assert Exyaml.dump(path, string) == :ok
+        assert File.read!(path) == string <> "\n"
+      end
+    end
+
+    test "dump_all writes UTF-8 bytes", %{path: path} do
+      assert Exyaml.dump_all(path, ["é", "日本語"]) == :ok
+      assert File.read!(path) == "---\né\n---\n日本語\n"
+    end
+
+    test "load reads UTF-8 bytes", %{path: path} do
+      File.write!(path, "日本語: é\n")
+      assert Exyaml.load(path) == %{"日本語" => "é"}
+    end
+
+    test "load_all reads UTF-8 bytes", %{path: path} do
+      File.write!(path, "---\né\n---\n日本語\n")
+      assert Enum.to_list(Exyaml.load_all(path)) == ["é", "日本語"]
+    end
+
+    test "load skips a byte order mark", %{path: path} do
+      File.write!(path, "\uFEFFkey: 日本語\n")
+      assert Exyaml.load(path) == %{"key" => "日本語"}
+    end
+
+    test "load raises on bytes that are not UTF-8", %{path: path} do
+      File.write!(path, <<"caf", 0xE9, "\n">>)
+      assert_raise IO.StreamError, fn -> Exyaml.load(path) end
+    end
+
+    test "round-trip", %{path: path} do
+      :ok = Exyaml.dump(path, @utf8_data)
+      assert Exyaml.load(path) == @utf8_data
+
+      :ok = Exyaml.dump_all(path, [@utf8_data, "日本語"])
+      assert Enum.to_list(Exyaml.load_all(path)) == [@utf8_data, "日本語"]
+    end
+  end
 end
