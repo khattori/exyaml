@@ -68,6 +68,11 @@ defmodule Exyaml.IntegerTest do
     assert Exyaml.loads("a: b\n  -") == %{"a" => "b -"}
     assert Exyaml.loads("--") == "--"
 
+    # no space is added to a block without indentation
+    assert Exyaml.loads("|\n-") == "-"
+    assert Exyaml.loads("|-\n--") == "--"
+    assert Exyaml.loads(">-\n  \n-") == "\n-"
+
     for style <- ["|", ">", "|-", "|+"], start <- ["", "a: ", "- "], text <- ["-", "a\n  -"] do
       yaml = "#{start}#{style}\n  #{text}"
       assert yaml |> Exyaml.loads() |> inspect() =~ ~r/-"[}\]]?$/

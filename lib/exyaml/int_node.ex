@@ -7,9 +7,9 @@ defmodule Exyaml.IntNode do
 
   @tag_uri ~c"tag:yaml.org,2002:int"
 
-  # 「0b」は、yamerl全体の設定でyamerl_node_int_extが有効な場合に、整数と判定される
-  @prefixes [~c"", ~c"0x", ~c"0o", ~c"0b"]
-  @no_digits for sign <- [~c"", ~c"+", ~c"-"], prefix <- @prefixes, do: sign ++ prefix
+  @no_digits for sign <- [~c"", ~c"+", ~c"-"],
+                 prefix <- [~c"", ~c"0x", ~c"0o"],
+                 do: sign ++ prefix
 
   def tags(), do: [@tag_uri]
 
@@ -35,10 +35,6 @@ defmodule Exyaml.IntNode do
     )
   end
 
-  def construct_token(constr, node, token) do
-    # このモジュールがなければyamerlが選ぶモジュールを使う
-    [:yamerl_node_int_ext, :yamerl_node_int]
-    |> Enum.find(:yamerl_node_int, &(&1 in :yamerl_app.get_param(:node_mods)))
-    |> apply(:construct_token, [constr, node, token])
-  end
+  def construct_token(constr, node, token),
+    do: :yamerl_node_int.construct_token(constr, node, token)
 end
