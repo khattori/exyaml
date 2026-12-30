@@ -174,21 +174,22 @@ defmodule Exyaml.Loader do
   # 改行を補うと、エラーの位置が、入力にない行になることがある
   # ほかの場合に補うと、リテラルブロックなどの値が変わってしまう
   #
-  # ブロック形式のリストの「-」で入力が終わると、yamerl 0.10.0は「-」という文字列とみなす
-  # 空白を補うと、改行がある場合と同じように、リストの要素になる
+  # ブロック形式のリストの「-」や、マップのキーの「?」で入力が終わると、yamerl 0.10.0は
+  # 文字列とみなす。空白を補うと、改行がある場合と同じように、リストの要素やキーになる
   #
   defp last_chunk(parser) do
     supply_space? =
       case last_char(parser) do
         ?: -> unclosed_flow?(parser)
-        ?- -> sequence_entry?(parser)
+        ?- -> block_indicator?(parser, :yamerl_sequence_entry)
+        ?? -> block_indicator?(parser, :yamerl_mapping_key)
         _ -> false
       end
 
     if supply_space?, do: " ", else: ""
   end
 
-  # 特別な処理が必要な「:」と「-」は、続きを読むまで意味が決まらないため、未処理で残っている
+  # 特別な処理が必要な「:」「-」「?」は、続きを読むまで意味が決まらないため、未処理で残っている
   # リテラルブロックなどの文字も残っていることがあるので、これだけでは判定できない
   defp last_char(parser) do
     case get_parser_raw_data(parser) do
@@ -216,23 +217,22 @@ defmodule Exyaml.Loader do
   end
 
   #
-  # 入力の最後の「-」がリストの要素になるかどうかを、改行が続く場合の処理を試して調べる
+  # 入力の最後の「-」や「?」が、リストの要素やキーになるかどうかを、改行が続く場合の処理を試して調べる
   #
-  # 要素になれば、最後の行にあるその「-」が、最後のトークンになる
-  # リストの要素を置けない場所なら、改行がある場合と同じエラーになるようにする
+  # そうなる場合は、最後の行にあるその文字が、最後のトークンになる
+  # 改行が続くとエラーになる場合は、改行がなくても同じエラーになるようにする
   #
-  defp sequence_entry?(parser) do
+  defp block_indicator?(parser, token_name) do
     {:continue, parser} = :yamerl_constr.next_chunk(parser, @flush, false)
     # 残っている文字は、すべて補った改行
     [line: line, column: _col] = get_parser_pos(parser)
     last_line = line + length(get_parser_chars(parser)) - String.length(@flush)
-    match?({:yamerl_sequence_entry, ^last_line, _col}, get_parser_token(parser))
+    match?({^token_name, ^last_line, _col}, get_parser_token(parser))
   rescue
     # 本来の処理の結果に任せる
     _error -> false
   catch
-    {:yamerl_exception, errors} ->
-      Enum.any?(errors, &(elem(&1, 5) == :block_sequence_entry_not_allowed))
+    {:yamerl_exception, _errors} -> true
   end
 
   #

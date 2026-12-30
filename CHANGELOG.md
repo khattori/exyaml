@@ -15,6 +15,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   line break after it. For example, `"- a\n-"` is loaded as `["a", nil]` instead of raising
   an error, `"-"` as `[nil]` instead of 0, and `"a: -"` raises `Exyaml.ParseError`.
   ([#41](https://github.com/khattori/exyaml/issues/41))
+- The same applies to `?` as the start of a mapping key. For example, `"- ?"` is loaded as
+  `[%{nil => nil}]` instead of `["?"]`, and `"a: ?"` raises `Exyaml.ParseError`.
+  ([#63](https://github.com/khattori/exyaml/issues/63))
 
 ## 0.5.0 (2026-12-30)
 
