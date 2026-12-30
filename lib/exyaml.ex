@@ -45,7 +45,8 @@ defmodule Exyaml do
   Load YAML data from device or file.
 
   When a path is given, the file must be encoded in UTF-8. A byte order mark is
-  skipped. `Exyaml.ParseError` is raised if the file is not valid UTF-8.
+  skipped. `Exyaml.ParseError` is raised if the file is not valid UTF-8, and
+  `File.Error` if it cannot be opened.
 
   ## Files written by Exyaml 0.2.1 or earlier
 
@@ -84,7 +85,8 @@ defmodule Exyaml do
   @doc ~S"""
   Load multiple YAML documents from device or file.
 
-  Files must be encoded in UTF-8, as described in `load/1`.
+  Files must be encoded in UTF-8, as described in `load/1`. `File.Error` is raised
+  if a file cannot be opened.
   """
   @spec load_all() :: Enumerable.t(value())
   @spec load_all(IO.device() | String.t()) :: Enumerable.t(value())

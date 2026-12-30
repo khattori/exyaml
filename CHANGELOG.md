@@ -77,8 +77,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `---` of that element in the output, which was loaded as an extra `nil`. The elements
   before it are still written.
   ([#43](https://github.com/khattori/exyaml/issues/43))
-- The error for a file that cannot be loaded, for example because it does not exist, now
-  tells which file it is.
+- The error for a file that cannot be opened for loading, for example because it does not
+  exist, now tells which file it is.
   ([#35](https://github.com/khattori/exyaml/issues/35))
 
 ## 0.3.0 (2026-12-29)
