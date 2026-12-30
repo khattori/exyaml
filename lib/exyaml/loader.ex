@@ -80,7 +80,7 @@ defmodule Exyaml.Loader do
   # 読み込んだ文字列データをパーサーに入力していく
   #
   defp do_stream({:error, reason}, _parser), do: raise(IO.StreamError, reason: reason)
-  defp do_stream(:eof, parser), do: parser_next(parser, "", nil)
+  defp do_stream(:eof, parser), do: parser_next(parser, last_chunk(parser), nil)
 
   defp do_stream(data, parser) do
     data = to_string(data)
@@ -98,6 +98,41 @@ defmodule Exyaml.Loader do
       true ->
         parser_next(parser, data, [])
     end
+  end
+
+  #
+  # 入力の終わりに、パーサーへ渡すデータ
+  #
+  # 閉じていない「{」や「[」の中の「:」で入力が終わると、yamerl 0.10.0の処理が終わらない
+  # 改行を補うと、閉じていないことを示すエラーになる
+  # ほかの場合に補うと、リテラルブロックなどの値が変わってしまう
+  #
+  defp last_chunk(parser) do
+    if ends_with_colon?(parser) and unclosed_flow?(parser), do: "\n", else: ""
+  end
+
+  # 続きを読まないと「:」の意味が決まらないため、末尾の「:」は必ず未処理で残っている
+  defp ends_with_colon?(parser) do
+    case get_parser_raw_data(parser) do
+      "" -> parser |> get_parser_chars() |> List.last() == ?:
+      raw_data -> String.ends_with?(raw_data, ":")
+    end
+  end
+
+  #
+  # 「{」や「[」が閉じていないかどうかを、改行が続く場合の処理を試して調べる
+  #
+  # yamerlは末尾の数文字を処理せずに待つことがあるため、今の状態だけでは分からない
+  # 試した結果のパーサーは使わないので、元の処理には影響しない
+  # 改行が続いてもエラーになる場合は、同じエラーになるように改行を補う
+  #
+  defp unclosed_flow?(parser) do
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, "\n\n\n\n", false)
+    in_flow_collection?(parser)
+  rescue
+    FunctionClauseError -> true
+  catch
+    {:yamerl_exception, _errors} -> true
   end
 
   #
@@ -156,6 +191,11 @@ defmodule Exyaml.Loader do
   end
 
   defp get_parser_source(parser), do: elem(parser, 1)
+  # まだ処理していない入力（文字に変換する前と後）
+  defp get_parser_raw_data(parser), do: elem(parser, 3)
+  defp get_parser_chars(parser), do: elem(parser, 6)
+  # 解析中のコレクションが、フロー形式（「{」や「[」）かどうか
+  defp in_flow_collection?(parser), do: parser |> elem(20) |> elem(0) == :fcoll
   # defp get_parser_token(parser), do: elem(parser, 34)
   defp get_parser_pos(parser), do: [line: parser |> elem(9), column: parser |> elem(10)]
 

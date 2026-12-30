@@ -84,6 +84,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - The error for a file that cannot be opened for loading, for example because it does not
   exist, now tells which file it is.
   ([#35](https://github.com/khattori/exyaml/issues/35))
+- Loading no longer runs forever if the input ends with a `:` inside an unclosed `{` or
+  `[`, such as `"{a:"`. `Exyaml.ParseError` is raised.
 - Syntax errors are no longer thrown, so `rescue` handles them. If yamerl reports several
   errors, `Exyaml.ParseError` describes the first one it found.
   ([#38](https://github.com/khattori/exyaml/issues/38))
