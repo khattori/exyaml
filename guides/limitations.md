@@ -1,0 +1,106 @@
+# Known limitations
+
+This page lists behavior that may surprise you. Items with a link to an issue are
+bugs or gaps in Exyaml that are not fixed in this version.
+
+## Loading
+
+### Aliases of flow collections have the wrong value
+
+If an anchor is on a collection in flow style, `{...}` or `[...]`, an alias stands for
+the first key or element instead of the collection. An alias of an empty flow collection
+is also wrong. No error is raised:
+
+```elixir
+iex> Exyaml.loads("a: &x {id: 1}\nb: *x")
+%{"a" => %{"id" => 1}, "b" => "id"}
+```
+
+This comes from yamerl. Use block style for collections with an anchor:
+
+```elixir
+iex> Exyaml.loads("a: &x\n  id: 1\nb: *x")
+%{"a" => %{"id" => 1}, "b" => %{"id" => 1}}
+```
+
+### Merge keys are not expanded
+
+`<<` is loaded as an ordinary key:
+
+```elixir
+iex> Exyaml.loads("base: &base\n  a: 1\nitem:\n  <<: *base\n  b: 2")
+%{"base" => %{"a" => 1}, "item" => %{"<<" => %{"a" => 1}, "b" => 2}}
+```
+
+### Some syntax errors are thrown
+
+A few syntax errors are thrown as `{:yamerl_exception, _}` instead of raised as
+`Exyaml.ParseError`, so `rescue` does not handle them.
+[Files, streams and errors](files-and-errors.md#errors) shows how to handle both.
+([#38](https://github.com/khattori/exyaml/issues/38))
+
+### Line numbers are wrong after the first document
+
+With multiple documents, the line in `Exyaml.ParseError` is not counted from the start
+of the input. ([#11](https://github.com/khattori/exyaml/issues/11))
+
+### Multiple documents are not loaded lazily
+
+`Exyaml.load_all/1` and `Exyaml.loads_all/1` read the whole input before they return.
+They do not work for an input that never ends, and need memory for all documents.
+([#33](https://github.com/khattori/exyaml/issues/33))
+
+### A missing file raises `MatchError`
+
+The error does not contain the path of the file.
+([#35](https://github.com/khattori/exyaml/issues/35))
+
+### Devices must be opened with `:utf8`
+
+See [Files, streams and errors](files-and-errors.md#standard-input-and-output-and-other-devices).
+([#34](https://github.com/khattori/exyaml/issues/34))
+
+## Dumping
+
+### Sets and keyword lists cannot be loaded again
+
+`MapSet` structs are dumped with the tag `!!set`, and keyword lists that are not empty
+with `!!omap`. Exyaml raises `Exyaml.ParseError` for these tags.
+([#14](https://github.com/khattori/exyaml/issues/14))
+
+[Data types](data-types.md#from-elixir-to-yaml) shows how to convert them.
+
+### Nested values in keyword lists are broken
+
+If a value in a keyword list is a map, a set, another keyword list, a multi-line string
+or a long binary, the output is wrong. Use a map instead of the keyword list.
+([#36](https://github.com/khattori/exyaml/issues/36))
+
+### Infinity and NaN become strings
+
+`.inf`, `-.inf` and `.nan` are loaded as `:"+inf"`, `:"-inf"` and `:nan`, but these
+atoms are dumped as ordinary strings:
+
+```elixir
+iex> ".inf" |> Exyaml.loads() |> Exyaml.dumps()
+"+inf\n"
+```
+
+([#32](https://github.com/khattori/exyaml/issues/32))
+
+### Empty ranges and streams do not raise an error
+
+Ranges and streams are not supported, but empty ones are dumped as something else
+instead of raising an error. Convert them with `Enum.to_list/1` first.
+([#37](https://github.com/khattori/exyaml/issues/37))
+
+### Dumping to `/dev/stdout` can delete earlier output
+
+If the standard output is redirected to a file, `Exyaml.dump("/dev/stdout", data)`
+overwrites what was written before. Use `Exyaml.dump(data)` instead.
+([#29](https://github.com/khattori/exyaml/issues/29))
+
+### The output format cannot be configured
+
+There are no options for the indentation, quoting or order of keys. Comments cannot be
+written.

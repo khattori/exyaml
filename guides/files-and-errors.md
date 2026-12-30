@@ -1,0 +1,97 @@
+# Files, streams and errors
+
+## Files
+
+`Exyaml.load/1` and `Exyaml.dump/2` take the path of a file:
+
+```elixir
+data = Exyaml.load("data.yml")
+Exyaml.dump("data.yml", data)
+```
+
+Files are read and written in UTF-8. If dumping fails, an existing file normally keeps
+its content. `Exyaml.dump/2` describes the exceptions, and how symbolic links and
+permissions are handled.
+
+Files written by Exyaml 0.2.1 or earlier may have to be converted once. See
+`Exyaml.load/1`.
+
+## Standard input and output, and other devices
+
+Without a path, Exyaml uses the standard input and output:
+
+```elixir
+Exyaml.load() |> Exyaml.dump()
+```
+
+You can also pass an open device. Open files with `:utf8`:
+
+```elixir
+File.open!("log.yml", [:append, :utf8], fn device ->
+  Exyaml.dump_all(device, [%{"event" => "started"}])
+end)
+```
+
+Without `:utf8`, characters outside ASCII are garbled when loading, without an error.
+When dumping, they are garbled or raise an error.
+
+## Multiple documents
+
+`Exyaml.dumps_all/1` and `Exyaml.dump_all/2` write each element as a document of its
+own, and `Exyaml.loads_all/1` and `Exyaml.load_all/1` read them back:
+
+```elixir
+iex> Exyaml.dumps_all([%{"id" => 1}, %{"id" => 2}])
+"---\nid: 1\n---\nid: 2\n"
+
+iex> Exyaml.loads_all("---\nid: 1\n---\nid: 2\n") |> Enum.to_list()
+[%{"id" => 1}, %{"id" => 2}]
+```
+
+`Exyaml.dump_all/2` takes any enumerable, so a stream is written one element at a time.
+Loading, however, reads the whole input before the first document is returned.
+
+`Exyaml.load/1` and `Exyaml.loads/1` accept only one document:
+
+```elixir
+iex> Exyaml.loads("---\nid: 1\n---\nid: 2\n")
+** (Exyaml.DocumentError) found multiple document
+```
+
+## Errors
+
+There are no functions that return `{:ok, value}` or `{:error, reason}`. Errors are
+raised:
+
+| Situation | Raised |
+|---|---|
+| Invalid YAML, an unsupported tag, or a file that is not in UTF-8 | `Exyaml.ParseError` |
+| More than one document in `load` or `loads` | `Exyaml.DocumentError` |
+| The file cannot be opened | `MatchError` |
+| The value cannot be dumped | usually `FunctionClauseError` or `Protocol.UndefinedError` |
+| The output was only partly copied over the old file | `File.CopyError` |
+
+`Exyaml.ParseError` has the fields `message`, `line` and `col`. `line` and `col` can be
+`nil`. The message of the exception includes the position:
+
+```elixir
+iex> Exyaml.loads("- 1\nfoo: bar")
+** (Exyaml.ParseError) Invalid sequence: line 2, col 1
+```
+
+To handle errors as values, wrap the call:
+
+```elixir
+def parse(text) do
+  {:ok, Exyaml.loads(text)}
+rescue
+  error in [Exyaml.ParseError, Exyaml.DocumentError] ->
+    {:error, Exception.message(error)}
+catch
+  # Some syntax errors are thrown instead of raised
+  {:yamerl_exception, _} -> {:error, "invalid YAML"}
+end
+```
+
+The `catch` clause is needed because of a
+[known limitation](limitations.md#some-syntax-errors-are-thrown).

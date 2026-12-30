@@ -1,6 +1,9 @@
 defmodule Exyaml.MixProject do
   use Mix.Project
 
+  @version "0.3.0"
+  @source_url "https://github.com/khattori/exyaml"
+
   @description """
   Exyaml is a YAML parser and emitter for Elixir. It provides functions to parse YAML strings
   into Elixir data structures and to emit Elixir data structures as YAML strings.
@@ -11,14 +14,14 @@ defmodule Exyaml.MixProject do
     [
       app: :exyaml,
       description: @description,
-      version: "0.3.0",
+      version: @version,
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       aliases: aliases(),
       test_coverage: [tool: ExCoveralls],
       package: package(),
-      docs: [extras: ["CHANGELOG.md"]],
+      docs: docs(),
       versioning: versioning()
     ]
   end
@@ -53,11 +56,28 @@ defmodule Exyaml.MixProject do
     ]
   end
 
+  defp docs do
+    [
+      main: "readme",
+      source_url: @source_url,
+      source_ref: "v#{@version}",
+      extras: [
+        "README.md",
+        "guides/getting-started.md",
+        "guides/data-types.md",
+        "guides/files-and-errors.md",
+        "guides/limitations.md",
+        "CHANGELOG.md"
+      ],
+      groups_for_extras: [Guides: ~r{^guides/}]
+    ]
+  end
+
   defp package do
     [
       maintainers: ["Kenta Hattori"],
       licenses: ["MIT"],
-      links: %{"Github" => "https://github.com/khattori/exyaml"}
+      links: %{"Github" => @source_url}
     ]
   end
 
