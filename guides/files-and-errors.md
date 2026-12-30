@@ -74,7 +74,8 @@ raised:
 | A string that is not in UTF-8 | `IO.StreamError` |
 | Some invalid escapes in double-quoted text, such as `"\x0x"` | `UnicodeConversionError` or `ErlangError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
-| The file cannot be opened | `MatchError` |
+| The file cannot be opened for loading | `File.Error` |
+| The file cannot be opened for dumping | `MatchError` |
 | The value cannot be dumped | usually `FunctionClauseError` or `Protocol.UndefinedError` |
 | The output cannot be written, for example because the disk is full | usually `ArgumentError` |
 | The output was only partly copied over the old file | `File.CopyError` |

@@ -69,11 +69,6 @@ of the input. ([#11](https://github.com/khattori/exyaml/issues/11))
 They do not work for an input that never ends, and need memory for all documents.
 ([#33](https://github.com/khattori/exyaml/issues/33))
 
-### A missing file raises `MatchError`
-
-The error does not contain the path of the file.
-([#35](https://github.com/khattori/exyaml/issues/35))
-
 ### Devices must be opened with `:utf8`
 
 See [Files, streams and errors](files-and-errors.md#standard-input-and-output-and-other-devices).
@@ -112,6 +107,12 @@ iex> ".inf" |> Exyaml.loads() |> Exyaml.dumps()
 Ranges and streams are not supported, but not all of them raise an error. Empty ones are
 dumped as an empty value, and a stream of two-element tuples is dumped as a map. Convert them with `Enum.to_list/1` first.
 ([#37](https://github.com/khattori/exyaml/issues/37))
+
+### A file that cannot be opened for dumping raises `MatchError`
+
+If `Exyaml.dump/2` or `Exyaml.dump_all/2` cannot open a path, for example because the
+directory does not exist, the error does not contain the path of the file.
+([#46](https://github.com/khattori/exyaml/issues/46))
 
 ### Dumping to `/dev/stdout` can delete earlier output
 
