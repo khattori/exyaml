@@ -220,7 +220,7 @@ defmodule Exyaml.Loader do
   # 入力の最後の「-」や「?」が、リストの要素やキーになるかどうかを、改行が続く場合の処理を試して調べる
   #
   # そうなる場合は、最後の行にあるその文字が、最後のトークンになる
-  # 置けない場所にある場合も、改行がある場合と同じエラーになるようにする
+  # 改行が続くとエラーになる場合は、改行がなくても同じエラーになるようにする
   #
   defp block_indicator?(parser, token_name) do
     {:continue, parser} = :yamerl_constr.next_chunk(parser, @flush, false)
@@ -232,11 +232,7 @@ defmodule Exyaml.Loader do
     # 本来の処理の結果に任せる
     _error -> false
   catch
-    {:yamerl_exception, errors} ->
-      Enum.any?(
-        errors,
-        &(elem(&1, 5) in [:block_sequence_entry_not_allowed, :block_mapping_key_not_allowed])
-      )
+    {:yamerl_exception, _errors} -> true
   end
 
   #

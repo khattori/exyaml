@@ -26,6 +26,17 @@ defmodule Exyaml.EndOfInputTest do
     end
   end
 
+  test "input that is invalid with a line break is invalid without it, too" do
+    for start <- ["s:\n&x \n  ", "s:\na\n: ", "- a\n", "[a]\n"], indicator <- ["-", "?"] do
+      # "- a\n-" is valid
+      if {start, indicator} != {"- a\n", "-"} do
+        yaml = start <> indicator
+        error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml <> "\n") end
+        assert_raise Exyaml.ParseError, Exception.message(error), fn -> Exyaml.loads(yaml) end
+      end
+    end
+  end
+
   test "? at the end of a text is kept" do
     for {yaml, loaded} <- [
           {"a ?", "a ?"},
