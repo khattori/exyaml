@@ -12,8 +12,9 @@ This guide shows how to load and dump YAML. To install Exyaml, see the
 | Dump to a string | `Exyaml.dumps/1` | `Exyaml.dumps_all/1` |
 | Dump to a file or device | `Exyaml.dump/2` | `Exyaml.dump_all/2` |
 
-An `s` at the end of the verb stands for "string". Without it, a string argument is the
-path of a file.
+An `s` at the end of the verb stands for "string". The functions without it take the path
+of a file or a device as the first argument. If you leave it out, they use the standard
+input or output, so `Exyaml.dump("config.yml")` prints the text `config.yml`.
 
 ## Load YAML
 
@@ -65,9 +66,11 @@ iex> %{port: 8080} |> Exyaml.dumps() |> Exyaml.loads()
 ## Edit a file
 
 ```elixir
-config = Exyaml.load("config.yml")
+config = Exyaml.load("config.yml") || %{}
 Exyaml.dump("config.yml", Map.put(config, "debug", true))
 ```
+
+`|| %{}` is for a file that is empty or has only comments, which is loaded as `nil`.
 
 Only the data is kept. Comments, the order of the keys, anchors and the style of the
 original file are lost.

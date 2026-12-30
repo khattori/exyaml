@@ -24,6 +24,9 @@ Without a path, Exyaml uses the standard input and output:
 Exyaml.load() |> Exyaml.dump()
 ```
 
+The locale must use UTF-8, for example `LANG=C.UTF-8`. With another locale, such as
+`LC_ALL=C`, characters outside ASCII are garbled without an error.
+
 You can also pass an open device. Open files with `:utf8`:
 
 ```elixir
@@ -66,13 +69,15 @@ raised:
 | Situation | Raised |
 |---|---|
 | Invalid YAML, an unsupported tag, or a file that is not in UTF-8 | `Exyaml.ParseError` |
+| A string that is not in UTF-8 | `IO.StreamError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
 | The file cannot be opened | `MatchError` |
 | The value cannot be dumped | usually `FunctionClauseError` or `Protocol.UndefinedError` |
 | The output was only partly copied over the old file | `File.CopyError` |
 
-`Exyaml.ParseError` has the fields `message`, `line` and `col`. `line` and `col` can be
-`nil`. The message of the exception includes the position:
+`Exyaml.ParseError` has the fields `line` and `col`, which can be `nil`. Use
+`Exception.message/1` to get the text of the error, because the field `message` is not
+always a string. The text includes the position:
 
 ```elixir
 iex> Exyaml.loads("- 1\nfoo: bar")
@@ -85,7 +90,7 @@ To handle errors as values, wrap the call:
 def parse(text) do
   {:ok, Exyaml.loads(text)}
 rescue
-  error in [Exyaml.ParseError, Exyaml.DocumentError] ->
+  error in [Exyaml.ParseError, Exyaml.DocumentError, IO.StreamError] ->
     {:error, Exception.message(error)}
 catch
   # Some syntax errors are thrown instead of raised

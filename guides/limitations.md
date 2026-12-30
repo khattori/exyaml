@@ -7,8 +7,8 @@ bugs or gaps in Exyaml that are not fixed in this version.
 
 ### Aliases of flow collections have the wrong value
 
-If an anchor is on a collection in flow style, `{...}` or `[...]`, an alias stands for
-the first key or element instead of the collection. An alias of an empty flow collection
+If an anchor is on the same line as a collection in flow style, `{...}` or `[...]`, an
+alias stands for the first key or element instead of the collection. An alias of an empty flow collection
 is also wrong. No error is raised:
 
 ```elixir
@@ -16,11 +16,26 @@ iex> Exyaml.loads("a: &x {id: 1}\nb: *x")
 %{"a" => %{"id" => 1}, "b" => "id"}
 ```
 
-This comes from yamerl. Use block style for collections with an anchor:
+This comes from yamerl. Use block style, or start a new line after the anchor:
 
 ```elixir
 iex> Exyaml.loads("a: &x\n  id: 1\nb: *x")
 %{"a" => %{"id" => 1}, "b" => %{"id" => 1}}
+
+iex> Exyaml.loads("a: &x\n  {id: 1}\nb: *x")
+%{"a" => %{"id" => 1}, "b" => %{"id" => 1}}
+```
+
+([#40](https://github.com/khattori/exyaml/issues/40))
+
+### Some text is loaded as the number 0
+
+`-`, `+`, `0x` and `0o` are loaded as 0 when they are a whole value. No error is raised.
+Quote them to get a string:
+
+```elixir
+iex> Exyaml.loads("{phone: -, fax: '-'}")
+%{"phone" => 0, "fax" => "-"}
 ```
 
 ### Merge keys are not expanded
@@ -88,10 +103,10 @@ iex> ".inf" |> Exyaml.loads() |> Exyaml.dumps()
 
 ([#32](https://github.com/khattori/exyaml/issues/32))
 
-### Empty ranges and streams do not raise an error
+### Some ranges and streams do not raise an error
 
-Ranges and streams are not supported, but empty ones are dumped as something else
-instead of raising an error. Convert them with `Enum.to_list/1` first.
+Ranges and streams are not supported, but not all of them raise an error. Empty ones are
+dumped as an empty value, and a stream of two-element tuples is dumped as a map. Convert them with `Enum.to_list/1` first.
 ([#37](https://github.com/khattori/exyaml/issues/37))
 
 ### Dumping to `/dev/stdout` can delete earlier output

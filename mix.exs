@@ -75,6 +75,7 @@ defmodule Exyaml.MixProject do
 
   defp package do
     [
+      files: ~w(lib guides .formatter.exs mix.exs README.md LICENSE CHANGELOG.md),
       maintainers: ["Kenta Hattori"],
       licenses: ["MIT"],
       links: %{"Github" => @source_url}

@@ -32,7 +32,7 @@ iex> Exyaml.dumps(%{"name" => "Alice", "since" => ~D[2020-07-24]})
 Load and dump files with `load` and `dump`:
 
 ```elixir
-config = Exyaml.load("config.yml")
+config = Exyaml.load("config.yml") || %{}
 Exyaml.dump("config.yml", Map.put(config, "debug", true))
 ```
 

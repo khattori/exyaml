@@ -14,7 +14,7 @@
 | `2020-07-24 12:34:56` | `NaiveDateTime` |
 | `2020-07-24T12:34:56Z` | `DateTime` in UTC |
 | `!!binary AQI=` | binary |
-| other text, and any quoted text | string |
+| other text, with [a few exceptions](limitations.md#some-text-is-loaded-as-the-number-0), and any quoted text | string |
 | sequence | list |
 | mapping | map |
 
@@ -111,6 +111,16 @@ The last column shows what you get when you load the output again.
 | list | sequence | same |
 | map | mapping | map, with atom keys as strings |
 | `MapSet`, keyword list | `!!set`, `!!omap` | **raises an error** |
+
+Dates with a year outside 0 to 9999 are loaded as strings.
+
+Keys such as `:a` and `"a"` are different in Elixir, but the same in YAML. If a map has
+both, only one of the values is left after loading:
+
+```elixir
+iex> %{:a => 1, "a" => 2} |> Exyaml.dumps() |> Exyaml.loads() |> map_size()
+1
+```
 
 Exyaml cannot load the output for sets and keyword lists. Convert them before dumping
 if you want to load them with Exyaml:
