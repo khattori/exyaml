@@ -122,18 +122,21 @@ The last column shows what you get when you load the output again.
 | `URI` | `https://example.com` | string |
 | list | sequence | same |
 | map | mapping | map, with atom keys as strings |
-| `MapSet` | `!!set` | `MapSet` |
+| `MapSet` | `!!set` | `MapSet`, with atoms as strings |
 | keyword list | `!!omap` | list of tuples, with atom keys as strings |
 | other list of two-element tuples | `!!omap` | same, with atom keys as strings |
 
 Dates with a year outside 0 to 9999 are loaded as strings.
 
 Keys such as `:a` and `"a"` are different in Elixir, but the same in YAML. If a map has
-both, only one of the values is left after loading:
+both, only one of the values is left after loading. In a set, they become one element:
 
 ```elixir
 iex> %{:a => 1, "a" => 2} |> Exyaml.dumps() |> Exyaml.loads() |> map_size()
 1
+
+iex> MapSet.new([:a, "a"]) |> Exyaml.dumps() |> Exyaml.loads()
+MapSet.new(["a"])
 ```
 
 The keys of a keyword list become strings, like the atom keys of a map. The order and
@@ -149,12 +152,11 @@ never removed from memory. An empty keyword list is the same as an empty list.
 
 ### Values that are not supported
 
-Tuples outside such lists, ranges, functions and most structs are not supported. Most of them raise an
-error, but
+Ranges, functions and most structs are not supported. Neither are tuples, except in lists
+that contain only two-element tuples. Most of these values raise an error, but
 [some ranges and streams](limitations.md#some-ranges-and-streams-do-not-raise-an-error)
-are dumped as something else. Convert them to a
-supported value first, for example a tuple with `Tuple.to_list/1` and your own struct
-with `Map.from_struct/1`:
+are dumped as something else. Convert them to a supported value first, for example a
+tuple with `Tuple.to_list/1` and your own struct with `Map.from_struct/1`:
 
 ```elixir
 iex> Exyaml.dumps(Tuple.to_list({1, 2}))
