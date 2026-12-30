@@ -45,6 +45,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Added
 
+- The documentation has guides for getting started, data types, files and errors, and
+  known limitations.
 - The public functions have type specifications, and the new type `t:Exyaml.value/0`
   describes the values that are loaded. Dialyzer may report new warnings in code that
   uses Exyaml.
