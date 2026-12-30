@@ -12,12 +12,27 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ordinary name, such as `%{nan: 1}`, it is no longer loaded as a string. Use a string
   instead, such as `%{"nan" => 1}`.
   ([#32](https://github.com/khattori/exyaml/issues/32))
+- Structs that are not supported always raise `ArgumentError` when they are dumped. Before,
+  most of them raised `FunctionClauseError` or `Protocol.UndefinedError`, but some ranges,
+  streams and other enumerable structs were dumped as something else, as described under
+  "Fixed". Streams that are functions, such as those from `Stream.cycle/1`, still raise
+  `FunctionClauseError`.
+
+  This also affects enumerable structs with two-element tuples that were dumped as a
+  correct map, such as ordered maps from other libraries. Convert them first, either with
+  `Map.new/1`, which may change the order of the keys, or with `Enum.to_list/1`, which
+  keeps the order, but is dumped as an ordered map (`!!omap`).
+  ([#37](https://github.com/khattori/exyaml/issues/37))
 
 ### Fixed
 
 - `.inf`, `-.inf` and `.nan` stay the same if they are loaded and dumped again. Before, they
   became strings.
   ([#32](https://github.com/khattori/exyaml/issues/32))
+- Empty ranges, streams and other enumerable structs are no longer dumped as an empty value,
+  and those with only two-element tuples no longer as a map, which could have duplicate
+  keys. They raise an error instead.
+  ([#37](https://github.com/khattori/exyaml/issues/37))
 
 ## 0.6.0 (2026-12-30)
 

@@ -83,12 +83,6 @@ See [Files, streams and errors](files-and-errors.md#standard-input-and-output-an
 
 ## Dumping
 
-### Some ranges and streams do not raise an error
-
-Ranges and streams are not supported, but not all of them raise an error. Empty ones are
-dumped as an empty value, and a stream of two-element tuples is dumped as a map. Convert them with `Enum.to_list/1` first.
-([#37](https://github.com/khattori/exyaml/issues/37))
-
 ### Dumping to `/dev/stdout` can delete earlier output
 
 If the standard output is redirected to a file, `Exyaml.dump("/dev/stdout", data)`

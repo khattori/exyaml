@@ -335,6 +335,43 @@ bar:
     end
   end
 
+  describe "structs that are not supported" do
+    test "raise an error in every position" do
+      for value <- [
+            1..0//1,
+            1..3,
+            Date.range(~D[2020-01-02], ~D[2020-01-01], 1),
+            Stream.map([], & &1),
+            Stream.map([1], & &1),
+            # looks like the entries of a map
+            Stream.map([a: 1], & &1),
+            # never ends
+            Stream.map(Stream.cycle([{1, 1}]), & &1),
+            ~r/a/
+          ],
+          data <- [
+            value,
+            [value],
+            [a: value],
+            %{"k" => value},
+            %{value => 1},
+            %{[value] => 1},
+            %{%{1 => value} => 1},
+            MapSet.new([value])
+          ] do
+        assert_raise ArgumentError, ~r/^cannot dump a struct of type /, fn ->
+          Exyaml.dumps(data)
+        end
+      end
+    end
+
+    test "are named in the error" do
+      assert_raise ArgumentError, "cannot dump a struct of type Range", fn ->
+        Exyaml.dumps(%{"a" => [1..0//1]})
+      end
+    end
+  end
+
   describe "map keys" do
     @long String.duplicate("x", 1100)
 
