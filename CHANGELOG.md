@@ -23,6 +23,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `Map.new/1`, which may change the order of the keys, or with `Enum.to_list/1`, which
   keeps the order, but is dumped as an ordered map (`!!omap`).
   ([#37](https://github.com/khattori/exyaml/issues/37))
+- The line in `Exyaml.ParseError`, also in the field `line`, has another value in some cases,
+  as described under "Fixed".
+  ([#11](https://github.com/khattori/exyaml/issues/11))
 
 ### Fixed
 
@@ -33,6 +36,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
   and those with only two-element tuples no longer as a map, which could have duplicate
   keys. They raise an error instead.
   ([#37](https://github.com/khattori/exyaml/issues/37))
+- The line in `Exyaml.ParseError` is counted from the start of the input. Before, the count
+  started again at each line with `---` and after each line with `...`, so it was wrong in
+  later documents, and also in the first one after a comment or directive before `---`.
+  ([#11](https://github.com/khattori/exyaml/issues/11))
 
 ## 0.6.0 (2026-12-30)
 
