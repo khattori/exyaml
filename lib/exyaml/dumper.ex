@@ -94,6 +94,14 @@ defmodule Exyaml.Dumper do
   end
 
   #
+  # 対応していない構造体
+  #
+  # RangeやStreamなどは要素を取り出せるため、辞書として扱うと、エラーにならずに誤った出力になる
+  #
+  defp do_dump(%module{}, _n),
+    do: raise(ArgumentError, "cannot dump a struct of type #{inspect(module)}")
+
+  #
   # 辞書
   #
   defp do_dump(%{} = dict, _n) when dict == %{}, do: "{}"

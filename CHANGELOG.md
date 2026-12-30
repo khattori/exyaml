@@ -12,12 +12,20 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ordinary name, such as `%{nan: 1}`, it is no longer loaded as a string. Use a string
   instead, such as `%{"nan" => 1}`.
   ([#32](https://github.com/khattori/exyaml/issues/32))
+- Structs that are not supported always raise `ArgumentError` when they are dumped. Before,
+  most of them raised `FunctionClauseError` or `Protocol.UndefinedError`, but some ranges
+  and streams were dumped as something else, as described under "Fixed". If you dump a
+  stream of two-element tuples as a map, convert it with `Map.new/1` first.
+  ([#37](https://github.com/khattori/exyaml/issues/37))
 
 ### Fixed
 
 - `.inf`, `-.inf` and `.nan` stay the same if they are loaded and dumped again. Before, they
   became strings.
   ([#32](https://github.com/khattori/exyaml/issues/32))
+- Empty ranges and streams are no longer dumped as an empty value, and streams of two-element
+  tuples no longer as a map, which could have duplicate keys. They raise an error instead.
+  ([#37](https://github.com/khattori/exyaml/issues/37))
 
 ## 0.6.0 (2026-12-30)
 

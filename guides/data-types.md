@@ -176,10 +176,9 @@ An empty keyword list is the same as an empty list.
 ### Values that are not supported
 
 Ranges, functions and most structs are not supported. Neither are tuples, except in lists
-that contain only two-element tuples. Most of these values raise an error, but
-[some ranges and streams](limitations.md#some-ranges-and-streams-do-not-raise-an-error)
-are dumped as something else. Convert them to a supported value first, for example a
-tuple with `Tuple.to_list/1` and your own struct with `Map.from_struct/1`:
+that contain only two-element tuples. These values raise an error. Convert them to a
+supported value first, for example a tuple with `Tuple.to_list/1`, a range or stream with
+`Enum.to_list/1`, and your own struct with `Map.from_struct/1`:
 
 ```elixir
 iex> Exyaml.dumps(Tuple.to_list({1, 2}))

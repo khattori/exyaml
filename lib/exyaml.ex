@@ -223,8 +223,7 @@ defmodule Exyaml do
   atoms used as keys become strings, as in maps, except `:"+inf"`, `:"-inf"` and `:nan`.
 
   Other values, such as tuples, ranges, functions and other structs, are not
-  supported. Most of them raise an error, but some enumerable structs, such as empty
-  ranges, are dumped as something else.
+  supported and raise an error. For structs, such as ranges, this is an `ArgumentError`.
 
   ## Files
 
