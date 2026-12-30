@@ -69,6 +69,8 @@ a set like in the last item.
   %{%{"a" => 1} => nil}
   ```
 
+  ([#58](https://github.com/khattori/exyaml/issues/58))
+
 - If a key that starts with `? ` has no value and is followed by an ordinary key of the same
   mapping, such as `"? a\nb: 1"`, `Exyaml.ParseError` is raised. Add a line with `:` after
   the first key. ([#57](https://github.com/khattori/exyaml/issues/57))
