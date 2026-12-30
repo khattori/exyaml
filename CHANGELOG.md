@@ -23,6 +23,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   A collection that contains an alias of itself, such as `&x [1, *x]`, raises
   `Exyaml.ParseError`.
   ([#40](https://github.com/khattori/exyaml/issues/40))
+- The number of values that aliases can copy is limited to 1,000,000 for the whole input.
+  Every 64 characters of a string count as another value. `Exyaml.ParseError` is raised
+  beyond that.
 
 ### Fixed
 
