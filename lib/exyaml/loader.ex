@@ -50,14 +50,14 @@ defmodule Exyaml.Loader do
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{])?)/
 
-  # エイリアスで複製される値の数の上限。すべてのドキュメントの合計
+  # エイリアスで複製できる値の数。すべてのドキュメントの合計で、入力の1バイトごとに1つ増やす
   #
   # 結果では、エイリアスごとに値が複製される。エイリアスを含む値を何段も参照すると、
   # 小さな入力でも、値の数が段ごとに何倍にもなる
-  @max_copied 1_000_000
+  @copy_limit 1_000_000
 
-  # 文字列は、この文字数ごとに1つの値として数える
-  @chars_per_value 64
+  # 文字列、バイナリ、整数は、この大きさ（文字数かバイト数）ごとに、1つ多く数える
+  @size_per_value 64
 
   #
   # 単一のYAMLドキュメントをロードする
@@ -91,13 +91,13 @@ defmodule Exyaml.Loader do
   end
 
   defp stream_start(io_device, source),
-    do: {io_device, new_parser(source, 0), 1}
+    do: {io_device, new_parser(source, @copy_limit), 1}
 
-  # copiedは、前のドキュメントまでに、エイリアスで複製した値の数
-  defp new_parser(source, copied) do
+  # copiesは、エイリアスで複製できる値の数の残り
+  defp new_parser(source, copies) do
     parser = :yamerl_constr.new(source, @parser_options)
     # パーサーがトークンを渡す関数
-    put_elem(parser, 27, parser |> elem(27) |> number_anchors(%{}, copied))
+    put_elem(parser, 27, parser |> elem(27) |> number_anchors(%{}, copies))
   end
 
   #
@@ -106,13 +106,17 @@ defmodule Exyaml.Loader do
   # yamerl 0.10.0は、コレクションが終わったときにアンカーを登録するため、「&x [&x 1]」では、
   # 後にある内側のアンカーが、外側のもので上書きされる
   #
-  # namesは、名前ごとの、最後のアンカーの番号。copiedは、エイリアスで複製した値の数
+  # namesは、名前ごとの、最後のアンカーの番号。copiesは、エイリアスで複製できる値の数の残り
   #
-  defp number_anchors(fun, names, copied) do
+  defp number_anchors(fun, names, copies) do
     fn
+      # 入力の大きさに応じて、複製できる数を増やす
+      {:add_copies, count} ->
+        number_anchors(fun, names, copies + count)
+
       {:yamerl_anchor, line, col, name} ->
         names = Map.update(names, name, 1, &(&1 + 1))
-        pass_token(fun, {:yamerl_anchor, line, col, {name, names[name]}}, names, copied)
+        pass_token(fun, {:yamerl_anchor, line, col, {name, names[name]}}, names, copies)
 
       {:yamerl_alias, line, col, name} ->
         numbered = {name, names[name]}
@@ -122,9 +126,9 @@ defmodule Exyaml.Loader do
 
         case :dict.find(numbered, anchors) do
           {:ok, node} ->
-            copied = count_values(node, copied)
+            copies = subtract_values(node, copies)
 
-            if copied > @max_copied,
+            if copies < 0,
               do:
                 raise(Exyaml.ParseError,
                   message: "Too many values copied by aliases",
@@ -132,19 +136,19 @@ defmodule Exyaml.Loader do
                   col: col
                 )
 
-            pass_token(fun, {:yamerl_alias, line, col, numbered}, names, copied)
+            pass_token(fun, {:yamerl_alias, line, col, numbered}, names, copies)
 
           # 元の名前のまま渡して、yamerlのエラーにする
           :error ->
-            pass_token(fun, {:yamerl_alias, line, col, name}, names, copied)
+            pass_token(fun, {:yamerl_alias, line, col, name}, names, copies)
         end
 
       token when is_tuple(token) ->
-        pass_token(fun, token, names, copied)
+        pass_token(fun, token, names, copies)
 
-      # 入力の終わり。結果のリストの先頭に、複製した値の数を加える
+      # 入力の終わり。結果のリストの先頭に、複製できる値の数の残りを加える
       :get_docs ->
-        [copied | fun.(:get_docs)]
+        [copies | fun.(:get_docs)]
 
       # 状態の取り出し
       request ->
@@ -153,38 +157,45 @@ defmodule Exyaml.Loader do
   end
 
   # 状態が変わると、次のトークンを受け取る関数が返る
-  defp pass_token(fun, token, names, copied) do
+  defp pass_token(fun, token, names, copies) do
     case fun.(token) do
-      {:ok, fun} -> {:ok, number_anchors(fun, names, copied)}
+      {:ok, fun} -> {:ok, number_anchors(fun, names, copies)}
       :ok -> :ok
     end
   end
 
-  # 値の数を、countに加える。上限を超えたら、残りは数えない
-  defp count_values(_node, count) when count > @max_copied, do: count
+  defp add_copies(parser, count),
+    do: put_elem(parser, 27, elem(parser, 27).({:add_copies, count}))
 
-  defp count_values({:yamerl_str, _mod, _tag, _pos, str}, count),
-    do: count + 1 + div(length(str), @chars_per_value)
+  # 値の数を、copiesから引く。負になったら、残りは数えない
+  defp subtract_values(_node, copies) when copies < 0, do: copies
 
-  defp count_values({:yamerl_seq, _mod, _tag, _pos, seq, _count}, count),
-    do: count_all(seq, count + 1)
+  defp subtract_values({:yamerl_str, _mod, _tag, _pos, str}, copies),
+    do: copies - 1 - div(length(str), @size_per_value)
 
-  defp count_values({:exyaml_set, _mod, _tag, _pos, items}, count),
-    do: count_all(items, count + 1)
+  defp subtract_values({:yamerl_binary, _mod, _tag, _pos, bin}, copies),
+    do: copies - 1 - div(byte_size(bin), @size_per_value)
 
-  defp count_values({type, _mod, _tag, _pos, pairs}, count)
+  defp subtract_values({:yamerl_int, _mod, _tag, _pos, int}, copies),
+    do: copies - 1 - div(:erlang.external_size(int), @size_per_value)
+
+  defp subtract_values({:yamerl_seq, _mod, _tag, _pos, seq, _count}, copies),
+    do: Enum.reduce(seq, copies - 1, &subtract_values/2)
+
+  defp subtract_values({:exyaml_set, _mod, _tag, _pos, items}, copies),
+    do: Enum.reduce(items, copies - 1, &subtract_values/2)
+
+  defp subtract_values({type, _mod, _tag, _pos, pairs}, copies)
        when type in [:yamerl_map, :exyaml_omap] do
-    Enum.reduce(pairs, count + 1, fn {key, val}, count ->
-      count_values(val, count_values(key, count))
+    Enum.reduce(pairs, copies - 1, fn {key, val}, copies ->
+      subtract_values(val, subtract_values(key, copies))
     end)
   end
 
-  defp count_values(_scalar, count), do: count + 1
+  defp subtract_values(_scalar, copies), do: copies - 1
 
-  defp count_all(nodes, count), do: Enum.reduce(nodes, count, &count_values/2)
-
-  # 入力が終わると、パーサーの代わりに、複製した値の数が入る
-  defp stream_next({_io_device, copied, _line}) when is_integer(copied), do: {:halt, :ok}
+  # 入力が終わると、パーサーの代わりに、複製できる値の数の残りが入る
+  defp stream_next({_io_device, copies, _line}) when is_integer(copies), do: {:halt, :ok}
 
   defp stream_next({io_device, parser, line}) do
     {doc, parser} =
@@ -211,6 +222,8 @@ defmodule Exyaml.Loader do
 
   defp do_stream(data, parser) do
     data = to_string(data)
+    parser = add_copies(parser, byte_size(data))
+
     #
     # YAMLセパレータ毎に区切ってストリームの要素とする
     #
@@ -389,6 +402,8 @@ defmodule Exyaml.Loader do
     in_flow_collection?(parser)
   rescue
     FunctionClauseError -> true
+    # 複製できる値の数を超えた場合
+    Exyaml.ParseError -> true
     # 途中で切れたエスケープに改行が続いた場合など。本来の処理の結果に任せる
     _error -> false
   catch
@@ -425,9 +440,9 @@ defmodule Exyaml.Loader do
         #
         {:continue, new_parser} -> {doc, new_parser}
         #
-        # doc が nilの場合、最後の入力として、解析結果と、複製した値の数を返す
+        # doc が nilの場合、最後の入力として、解析結果と、複製できる値の数の残りを返す
         #
-        [copied | result_doc] -> {result_doc, copied}
+        [copies | result_doc] -> {result_doc, copies}
       end
     rescue
       FunctionClauseError ->
@@ -465,8 +480,8 @@ defmodule Exyaml.Loader do
   # 解析処理を終了し、解析結果と新しいパーサを返す
   #
   defp parser_restart(parser, last_data \\ "") do
-    {doc, copied} = parser_next(parser, last_data, nil)
-    {doc, parser |> get_parser_source() |> new_parser(copied)}
+    {doc, copies} = parser_next(parser, last_data, nil)
+    {doc, parser |> get_parser_source() |> new_parser(copies)}
   end
 
   defp get_parser_source(parser), do: elem(parser, 1)

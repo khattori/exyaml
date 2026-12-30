@@ -140,9 +140,25 @@ defmodule Exyaml.AnchorTest do
       end
     end
 
-    test "long strings count by their length" do
-      yaml = "- &x #{String.duplicate("a", 100_000)}\n" <> String.duplicate("- *x\n", 2_000)
-      assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(yaml) end
+    test "long strings, binaries and integers count by their size" do
+      for value <- [
+            String.duplicate("a", 100_000),
+            "!!binary " <> String.duplicate("QUJD", 25_000),
+            String.duplicate("9", 50_000)
+          ] do
+        yaml = "- &x #{value}\n" <> String.duplicate("- *x\n", 5_000)
+        assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(yaml) end
+      end
+    end
+
+    @tag timeout: 10_000
+    test "the limit is reached in a flow collection that is not closed" do
+      # one more alias of l4 is too many
+      full = nested(4, " ") <> "\nq: [#{Enum.map_join(1..7, ", ", fn _ -> "*l4" end)}]\n"
+
+      for tail <- ["z: [*l4 :", "z: {*l4 :", "z: [*l4 :\n", "z:\n- *l4\n-", "z: *l4"] do
+        assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(full <> tail) end
+      end
     end
 
     test "all documents count together" do
@@ -153,6 +169,15 @@ defmodule Exyaml.AnchorTest do
         many = String.duplicate(yaml <> separator, 20)
         assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads_all(many) end
       end
+    end
+
+    test "the limit grows with the size of the input" do
+      # 1,201,200 copied values
+      yaml = "- &x [#{Enum.join(1..1000, ", ")}]\n" <> String.duplicate("- *x\n", 1_200)
+      comment = "# #{String.duplicate("a", 250_000)}\n"
+
+      assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(yaml) end
+      assert length(Exyaml.loads(comment <> yaml)) == 1_201
     end
 
     test "large input with ordinary aliases is loaded" do
