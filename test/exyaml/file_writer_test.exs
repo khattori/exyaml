@@ -149,7 +149,8 @@ defmodule Exyaml.FileWriterTest do
 
   test "a read-only file is not replaced", %{path: path} do
     File.chmod!(path, 0o444)
-    assert catch_error(Exyaml.dump(path, "new")) == {:badmatch, {:error, :eacces}}
+    error = assert_raise File.Error, fn -> Exyaml.dump(path, "new") end
+    assert %File.Error{action: "open", path: ^path, reason: :eacces} = error
     assert File.read!(path) == "old: data\n"
   end
 
@@ -171,7 +172,8 @@ defmodule Exyaml.FileWriterTest do
     File.chmod!(path, 0o200)
     stream = Stream.map([1], fn _ -> File.chmod!(path, 0o000) end)
 
-    assert catch_error(Exyaml.dump_all(path, stream)) == {:badmatch, {:error, :eacces}}
+    error = assert_raise File.Error, fn -> Exyaml.dump_all(path, stream) end
+    assert %File.Error{action: "write to", path: ^path, reason: :eacces} = error
     assert File.ls!(dir) == ["test.yml"]
     File.chmod!(path, 0o600)
     assert File.read!(path) == "old: data\n"
@@ -251,8 +253,83 @@ defmodule Exyaml.FileWriterTest do
 
   test "a missing directory is reported before any data is processed", %{tmp_dir: dir} do
     stream = Stream.map([1], fn _ -> flunk("the stream was read") end)
-    error = catch_error(Exyaml.dump_all(Path.join(dir, "missing/test.yml"), stream))
-    assert error == {:badmatch, {:error, :enoent}}
+    path = Path.join(dir, "missing/test.yml")
+    link = Path.join(dir, "link.yml")
+    File.ln_s!(path, link)
+
+    # the error names the path that was given, not the target of the link
+    for path <- [path, link] do
+      error = assert_raise File.Error, fn -> Exyaml.dump_all(path, stream) end
+      assert %File.Error{action: "open", path: ^path, reason: :enoent} = error
+      assert Exception.message(error) =~ path
+    end
+  end
+
+  test "a path that cannot be a file raises a File.Error", %{tmp_dir: dir} do
+    sub = Path.join(dir, "sub")
+    File.mkdir!(sub)
+    File.chmod!(sub, 0o555)
+    on_exit(fn -> File.chmod!(sub, 0o755) end)
+    new = Path.join(sub, "new.yml")
+
+    for {path, reason} <- [{dir, :eisdir}, {new, :eacces}],
+        dump <- [&Exyaml.dump/2, &Exyaml.dump_all/2] do
+      error = assert_raise File.Error, fn -> dump.(path, ["new"]) end
+      assert %File.Error{action: "open", path: ^path, reason: ^reason} = error
+    end
+  end
+
+  test "an empty path is reported before any data is processed" do
+    stream = Stream.map([1], fn _ -> flunk("the stream was read") end)
+    error = assert_raise File.Error, fn -> Exyaml.dump_all("", stream) end
+    assert %File.Error{action: "open", path: "", reason: :enoent} = error
+  end
+
+  test "a missing temporary file is not blamed on the file", %{tmp_dir: dir} do
+    sub = Path.join(dir, "sub")
+    path = Path.join(sub, "test.yml")
+    File.mkdir!(sub)
+    File.write!(path, "old: data\n")
+    File.chmod!(sub, 0o555)
+
+    # files cannot be created in a directory without the permission to enter it
+    system_dir = Path.join(dir, "system")
+    File.mkdir!(system_dir)
+    File.chmod!(system_dir, 0o600)
+    old = System.get_env("TMPDIR")
+    System.put_env("TMPDIR", system_dir)
+
+    on_exit(fn ->
+      if old, do: System.put_env("TMPDIR", old), else: System.delete_env("TMPDIR")
+      File.chmod!(sub, 0o755)
+      File.chmod!(system_dir, 0o755)
+    end)
+
+    error = assert_raise File.Error, fn -> Exyaml.dump(path, "new") end
+    action = "create a temporary file in #{inspect(system_dir)} for"
+    assert Exception.message(error) == "could not #{action} #{inspect(path)}: permission denied"
+    assert File.read!(path) == "old: data\n"
+  end
+
+  test "a temporary file that cannot be opened raises a File.Error", %{tmp_dir: dir} do
+    # the umask can only be set for a separate Erlang VM
+    path = Path.join(dir, "new.yml")
+    code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+
+    code = ~S"""
+    try do
+      Exyaml.dump(hd(System.argv()), "new")
+    rescue
+      error in File.Error -> IO.puts(Exception.message(error))
+    end
+    """
+
+    args = ["-c", ~s(umask 0777; exec elixir "$@"), "sh" | code_paths] ++ ["-e", code, path]
+    {output, 0} = System.cmd("sh", args, stderr_to_stdout: true)
+
+    action = "create a temporary file in #{inspect(dir)} for"
+    assert output =~ "could not #{action} #{inspect(path)}: permission denied"
+    assert File.ls!(dir) == ["test.yml"]
   end
 
   test "the random numbers of the caller are not affected", %{path: path} do
@@ -278,7 +355,8 @@ defmodule Exyaml.FileWriterTest do
       File.ln!(path, hard_link)
 
       for target <- [link, path, hard_link] do
-        assert dump_with_limit(target, 7000, 5000) =~ "{:error, :efbig}"
+        message = "could not write to #{inspect(target)}: file too large"
+        assert dump_with_limit(target, 7000, 5000) =~ message
         assert File.read!(path) == "old: data\n"
         assert Enum.sort(File.ls!(dir)) == ["hard.yml", "link.yml", "test.yml"]
       end

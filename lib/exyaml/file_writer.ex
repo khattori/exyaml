@@ -11,20 +11,23 @@ defmodule Exyaml.FileWriter do
   #
   # funが失敗した場合、既存のファイルの内容は変わらず、新しいファイルも作られない
   #
+  # 空のパスは、データを処理する前にエラーにする
+  def write("", _fun), do: raise(File.Error, reason: :enoent, action: "open", path: "")
+
   def write(path, fun) do
     case File.stat(path) do
       {:ok, %File.Stat{type: :regular, access: access} = stat}
       when access in [:write, :read_write] ->
-        write_via_tmp(path, stat, fun)
+        write_via_tmp(path, path, stat, fun)
 
       # まだないファイルは、途中までの内容が残らないように、必ず名前の変更で作る
       {:error, :enoent} ->
-        write_via_tmp(follow_links(path), nil, fun)
+        write_via_tmp(follow_links(path), path, nil, fun)
 
       # デバイスなどは置き換えられないため、直接書き出す
       # 書き込めないファイルやディレクトリの場合は、ここで開くときにエラーになる
       _ ->
-        {:ok, _result} = File.open(path, [:write, :utf8], fun)
+        File.open!(path, [:write, :utf8], fun)
         :ok
     end
   end
@@ -45,29 +48,50 @@ defmodule Exyaml.FileWriter do
     end
   end
 
-  defp write_via_tmp(path, stat, fun) do
-    {:ok, tmp} = create_tmp(path)
-    write_tmp(tmp, stat, fun)
+  # given_pathは、呼び出し元が渡したパス。リンクをたどる前のもので、エラーで示すために使う
+  defp write_via_tmp(path, given_path, stat, fun) do
+    tmp =
+      case create_tmp(path) do
+        {:ok, tmp} ->
+          tmp
+
+        {:error, action, reason} ->
+          raise File.Error, reason: reason, action: action, path: given_path
+      end
+
+    write_tmp(tmp, given_path, stat, fun)
 
     case replace(tmp, path, stat) do
       {:damaged, reason} ->
         # 元の内容が失われたので、一時ファイルを残して場所を伝える
         raise File.CopyError, reason: reason, source: tmp, destination: path, action: "copy"
 
-      result ->
+      {:error, reason} ->
         File.rm(tmp)
-        :ok = result
+        raise File.Error, reason: reason, action: "write to", path: given_path
+
+      :ok ->
+        File.rm(tmp)
+        :ok
     end
   end
 
-  defp write_tmp(tmp, stat, fun) do
-    {:ok, _result} =
+  defp write_tmp(tmp, given_path, stat, fun) do
+    result =
       File.open(tmp, [:write, :utf8], fn io ->
         # 内容をほかのユーザーに読まれないように、元の権限に合わせるのは置き換える直前にする
         # 権限を変更できないファイルシステムもあるため、失敗しても続ける
         if stat, do: File.chmod(tmp, 0o600)
         fun.(io)
       end)
+
+    with {:error, reason} <- result,
+         do:
+           raise(File.Error,
+             reason: reason,
+             action: create_tmp_action(Path.dirname(tmp)),
+             path: given_path
+           )
   catch
     kind, reason ->
       File.rm(tmp)
@@ -202,15 +226,31 @@ defmodule Exyaml.FileWriter do
   # 空の一時ファイルを、置き換えるファイルと同じディレクトリに作る
   #
   # 作れない場合でも、pathが既にあれば内容のコピーはできるため、システムの一時ディレクトリに作る
+  # 失敗した場合は、エラーで示す操作と理由を返す
   #
   defp create_tmp(path) do
     with {:error, reason} <- create_tmp_in(Path.dirname(path)) do
       case File.lstat(path) do
-        {:ok, _stat} -> create_tmp_in(System.tmp_dir!())
-        {:error, _reason} -> {:error, reason}
+        {:ok, _stat} -> create_tmp_in_system_dir(reason)
+        {:error, _reason} -> {:error, "open", reason}
       end
     end
   end
+
+  defp create_tmp_in_system_dir(reason) do
+    case System.tmp_dir() do
+      nil ->
+        action = "create a temporary file (set TMPDIR to a writable directory) for"
+        {:error, action, reason}
+
+      dir ->
+        with {:error, reason} <- create_tmp_in(dir),
+             do: {:error, create_tmp_action(dir), reason}
+    end
+  end
+
+  # 一時ファイルを用意できないときに、File.Errorで示す操作
+  defp create_tmp_action(dir), do: "create a temporary file in #{inspect(dir)} for"
 
   defp create_tmp_in(dir) do
     # 呼び出し元の乱数の状態を変えないように、独立した状態を使う

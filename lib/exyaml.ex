@@ -202,7 +202,9 @@ defmodule Exyaml do
   ## Files
 
   When a path is given, the file is written in UTF-8. If dumping fails, an
-  existing file keeps its content.
+  existing file keeps its content. `File.Error` is raised if the file cannot be
+  opened, if a temporary file for the output cannot be created, or if the finished
+  output cannot replace the file.
 
   Attributes of an existing file other than its owner and permissions, such as access
   control lists, may not be kept.
@@ -227,7 +229,9 @@ defmodule Exyaml do
   Each element can be any value that `dump/2` supports.
 
   When a path is given, the file is written in UTF-8. If dumping fails, an
-  existing file keeps its content.
+  existing file keeps its content. `File.Error` is raised if the file cannot be
+  opened, if a temporary file for the output cannot be created, or if the finished
+  output cannot replace the file.
 
   Attributes of an existing file other than its owner and permissions, such as access
   control lists, may not be kept.
