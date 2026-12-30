@@ -42,6 +42,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   output is not deleted. This concerns only files that cannot be replaced by renaming,
   as described under "Fixed".
   ([#23](https://github.com/khattori/exyaml/issues/23))
+- If a file cannot be opened, `load/1` and `load_all/1` raise `File.Error`, which names
+  the path and the reason, instead of `MatchError`.
+  ([#35](https://github.com/khattori/exyaml/issues/35))
 
 ### Added
 
@@ -74,6 +77,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `---` of that element in the output, which was loaded as an extra `nil`. The elements
   before it are still written.
   ([#43](https://github.com/khattori/exyaml/issues/43))
+- The error for a file that cannot be loaded, for example because it does not exist, now
+  tells which file it is.
+  ([#35](https://github.com/khattori/exyaml/issues/35))
 
 ## 0.3.0 (2026-12-29)
 

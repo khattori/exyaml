@@ -409,6 +409,15 @@ bar:
       assert Exyaml.load(path) == %{"key" => "日本語"}
     end
 
+    test "load and load_all name the file that cannot be opened", %{path: path, tmp_dir: dir} do
+      for load <- [&Exyaml.load/1, &Exyaml.load_all/1],
+          {path, reason} <- [{path, :enoent}, {dir, :eisdir}] do
+        error = assert_raise File.Error, fn -> load.(path) end
+        assert %File.Error{path: ^path, reason: ^reason} = error
+        assert Exception.message(error) =~ path
+      end
+    end
+
     test "load raises a ParseError with the line that is not UTF-8", %{path: path} do
       utf16 = <<0xFF, 0xFE>> <> :unicode.characters_to_binary("a: 1\n", :utf8, {:utf16, :little})
 

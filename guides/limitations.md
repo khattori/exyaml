@@ -69,11 +69,6 @@ of the input. ([#11](https://github.com/khattori/exyaml/issues/11))
 They do not work for an input that never ends, and need memory for all documents.
 ([#33](https://github.com/khattori/exyaml/issues/33))
 
-### A missing file raises `MatchError`
-
-The error does not contain the path of the file.
-([#35](https://github.com/khattori/exyaml/issues/35))
-
 ### Devices must be opened with `:utf8`
 
 See [Files, streams and errors](files-and-errors.md#standard-input-and-output-and-other-devices).

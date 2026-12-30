@@ -327,8 +327,7 @@ defmodule Exyaml do
 
   defp file_in_wrap(path, fun_name) do
     source = {:file, Path.basename(path)}
-    {:ok, result} = File.open(path, [:read, :utf8], &apply(Loader, fun_name, [&1, source]))
-    result
+    File.open!(path, [:read, :utf8], &apply(Loader, fun_name, [&1, source]))
   end
 
   defp file_out_wrap(path, fun_name, data) do
