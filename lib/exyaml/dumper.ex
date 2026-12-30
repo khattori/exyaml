@@ -65,10 +65,11 @@ defmodule Exyaml.Dumper do
 
   defp do_dump([_fst | _rest] = list, n) do
     if Keyword.keyword?(list) do
+      # 要素は1組だけのマップなので、値は「- 」の後のキーよりも、さらに1段深くする
       [
         @yaml_tag_omap
         | Enum.map(list, fn {key, val} ->
-            [@yaml_seq, @sp, dump_key(key, n + 1), dump_val(val, n + 1)]
+            [@yaml_seq, @sp, dump_key(key, n + 2), dump_val(val, n + 2)]
           end)
       ]
     else
