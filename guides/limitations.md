@@ -113,12 +113,6 @@ Ranges and streams are not supported, but not all of them raise an error. Empty 
 dumped as an empty value, and a stream of two-element tuples is dumped as a map. Convert them with `Enum.to_list/1` first.
 ([#37](https://github.com/khattori/exyaml/issues/37))
 
-### A failed `dump_all` to a device leaves a separator
-
-If an element cannot be dumped to an open device, its `---` stays in the output and is
-loaded as an extra `nil`. Files given as a path are not affected.
-([#43](https://github.com/khattori/exyaml/issues/43))
-
 ### Dumping to `/dev/stdout` can delete earlier output
 
 If the standard output is redirected to a file, `Exyaml.dump("/dev/stdout", data)`

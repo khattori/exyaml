@@ -68,6 +68,22 @@ bar:
     assert capture_io(fn -> :ok = Exyaml.dump_all([1, 2]) end) == "---\n1\n---\n2\n"
   end
 
+  @tag :tmp_dir
+  test "dump_all writes nothing to a device for an element that fails", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "log.yml")
+    append = fn data -> File.open!(path, [:append, :utf8], &Exyaml.dump_all(&1, data)) end
+
+    assert append.([%{"e" => 1}]) == :ok
+
+    # the elements before the one that fails are still written
+    for unsupported <- [{1, 2}, %{"e" => {1, 2}}, ["a", {1, 2}]] do
+      assert catch_error(append.([2, unsupported, 3]))
+    end
+
+    assert File.read!(path) == "---\ne: 1\n" <> String.duplicate("---\n2\n", 3)
+    assert Enum.to_list(Exyaml.load_all(path)) == [%{"e" => 1}, 2, 2, 2]
+  end
+
   test "load from stdin" do
     assert capture_io("test", fn ->
              result = Exyaml.load()
