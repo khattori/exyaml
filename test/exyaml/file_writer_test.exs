@@ -75,6 +75,13 @@ defmodule Exyaml.FileWriterTest do
     assert (File.stat!(path).mode &&& 0o777) == 0o600
   end
 
+  test "permissions changed while writing are kept", %{path: path} do
+    File.chmod!(path, 0o644)
+    assert Exyaml.dump_all(path, Stream.map([1], fn _ -> File.chmod!(path, 0o600) end)) == :ok
+    assert (File.stat!(path).mode &&& 0o777) == 0o600
+    assert Exyaml.load(path) == "ok"
+  end
+
   test "symbolic links are followed", %{tmp_dir: dir, path: path} do
     File.mkdir!(Path.join(dir, "links"))
     link = Path.join(dir, "links/link.yml")
@@ -171,9 +178,11 @@ defmodule Exyaml.FileWriterTest do
   end
 
   # The groups of the user other than the one that new files get
-  {groups, 0} = System.cmd("id", ["-G"])
-  {main_group, 0} = System.cmd("id", ["-g"])
-  @other_group List.first(String.split(groups) -- String.split(main_group))
+  @other_group (if System.find_executable("id") do
+                  {groups, 0} = System.cmd("id", ["-G"])
+                  {main_group, 0} = System.cmd("id", ["-g"])
+                  List.first(String.split(groups) -- String.split(main_group))
+                end)
 
   @tag skip: @other_group == nil and "needs a user with a second group"
   test "the output is private if the group cannot be kept", %{tmp_dir: dir, path: path} do
@@ -191,6 +200,53 @@ defmodule Exyaml.FileWriterTest do
     assert Exyaml.load(path) == [0o600]
     stat = File.stat!(path)
     assert {stat.gid, stat.mode &&& 0o777} == {group, 0o640}
+  end
+
+  test "the output is private while writing, also in the system directory", %{tmp_dir: dir} do
+    sub = Path.join(dir, "sub")
+    path = Path.join(sub, "test.yml")
+    File.mkdir!(sub)
+    File.write!(path, "old: data\n")
+    File.chmod!(path, 0o644)
+    before = tmp_files(System.tmp_dir!())
+
+    # In the directory of the file, and in the system directory if that is not possible
+    modes =
+      Stream.map([1], fn _ ->
+        for tmp <- tmp_files(sub) ++ (tmp_files(System.tmp_dir!()) -- before),
+            do: File.stat!(tmp).mode &&& 0o777
+      end)
+
+    assert Exyaml.dump_all(path, modes) == :ok
+    assert Exyaml.load(path) == [0o600]
+    File.chmod!(sub, 0o500)
+    on_exit(fn -> File.chmod!(sub, 0o700) end)
+    assert Exyaml.dump_all(path, modes) == :ok
+    assert Exyaml.load(path) == [0o600]
+    assert (File.stat!(path).mode &&& 0o777) == 0o644
+  end
+
+  defp tmp_files(dir), do: Path.wildcard(Path.join(dir, ".exyaml-*.tmp"), match_dot: true)
+
+  test "a file deleted while writing gets its permissions back", %{tmp_dir: dir, path: path} do
+    link = Path.join(dir, "link.yml")
+    File.ln_s!("test.yml", link)
+
+    for target <- [path, link] do
+      File.write!(path, "old: data\n")
+      File.chmod!(path, 0o600)
+
+      stream =
+        Stream.map(["new"], fn data ->
+          File.rm!(path)
+          data
+        end)
+
+      assert Exyaml.dump_all(target, stream) == :ok
+      assert Exyaml.load(path) == "new"
+      assert (File.stat!(path).mode &&& 0o777) == 0o600
+      assert File.read_link!(link) == "test.yml"
+    end
   end
 
   test "a missing directory is reported before any data is processed", %{tmp_dir: dir} do
@@ -246,6 +302,15 @@ defmodule Exyaml.FileWriterTest do
       assert [tmp] = File.ls!(dir) -- ["link.yml", "test.yml"]
       assert message =~ inspect(Path.join(dir, tmp))
       assert File.read!(Path.join(dir, tmp)) == "---\n#{String.duplicate("x", 7000)}\n"
+    end
+
+    test "a missing file whose name is not UTF-8 is not copied either", %{tmp_dir: dir} do
+      link = Path.join(dir, "raw.yml")
+      :ok = :file.make_symlink("new\xFF", link)
+
+      # there is nothing left to fail once the output has been written
+      assert dump_with_limit(link, 7000, 5000) =~ "no error"
+      assert File.stat!(link).size == 7005
     end
 
     # A full disk is simulated by a limit on the size of files, which is set when all data

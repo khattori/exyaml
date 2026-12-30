@@ -150,6 +150,9 @@ defmodule Exyaml do
   When a path is given, the file is written in UTF-8. If dumping fails, an
   existing file keeps its content.
 
+  Attributes of an existing file other than its owner and permissions, such as access
+  control lists, may not be kept.
+
   If the path is a symbolic link, the file has hard links, its owner or permissions
   cannot be kept, or its directory is not writable, the finished output is copied
   over the file. The space for it is reserved first, so the file normally keeps its
@@ -167,6 +170,9 @@ defmodule Exyaml do
 
   When a path is given, the file is written in UTF-8. If dumping fails, an
   existing file keeps its content.
+
+  Attributes of an existing file other than its owner and permissions, such as access
+  control lists, may not be kept.
 
   If the path is a symbolic link, the file has hard links, its owner or permissions
   cannot be kept, or its directory is not writable, the finished output is copied

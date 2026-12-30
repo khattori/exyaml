@@ -55,8 +55,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - If the path is a symbolic link to a file that does not exist yet, a failure no longer
   leaves an incomplete file.
   ([#23](https://github.com/khattori/exyaml/issues/23))
-- The temporary file is readable only by its owner if the owner or group of the
-  existing file cannot be kept.
+- When an existing file is replaced, the temporary file is readable only by its owner
+  until it is finished. If the file is deleted in the meantime, it is created again with
+  its old permissions.
   ([#23](https://github.com/khattori/exyaml/issues/23))
 - Time zones and fractional seconds are no longer lost, and text that merely contains
   a date or time is loaded as a string.

@@ -30,8 +30,11 @@ defmodule Exyaml.FileWriter do
   end
 
   defp follow_links(path) do
-    case File.read_link(path) do
+    # File.read_link/1は、リンク先の名前がUTF-8でないとエラーになる
+    case :file.read_link_all(path) do
       {:ok, target} ->
+        target = IO.chardata_to_string(target)
+
         # ディレクトリもリンクの場合があるため、「..」はここでは解決しない
         if Path.type(target) == :absolute,
           do: follow_links(target),
@@ -60,9 +63,9 @@ defmodule Exyaml.FileWriter do
   defp write_tmp(tmp, stat, fun) do
     {:ok, _result} =
       File.open(tmp, [:write, :utf8], fn io ->
-        # 内容をほかのユーザーに読まれないように、書き出す前に権限を合わせる
+        # 内容をほかのユーザーに読まれないように、元の権限に合わせるのは置き換える直前にする
         # 権限を変更できないファイルシステムもあるため、失敗しても続ける
-        if stat, do: File.chmod(tmp, tmp_permissions(tmp, stat))
+        if stat, do: File.chmod(tmp, 0o600)
         fun.(io)
       end)
   catch
@@ -71,27 +74,26 @@ defmodule Exyaml.FileWriter do
       :erlang.raise(kind, reason, __STACKTRACE__)
   end
 
-  # 後でコピーできるように、所有者の読み取り権限は常に付ける
-  defp tmp_permissions(tmp, stat) do
-    case File.stat(tmp) do
-      {:ok, %File.Stat{uid: uid, gid: gid}} when uid == stat.uid and gid == stat.gid ->
-        permissions(stat) ||| 0o400
-
-      # 所有者やグループが違うと、同じ権限でも読める人が変わるため、所有者だけに限る
-      _ ->
-        0o600
-    end
-  end
-
   #
   # pathの内容を、一時ファイルの内容に置き換える
   #
   # 失敗した場合、元の内容が残っていれば {:error, reason} を、失われていれば {:damaged, reason} を返す
   #
   defp replace(tmp, path, stat) do
-    if replaceable?(tmp, path, stat) and File.rename(tmp, path) == :ok,
-      do: :ok,
-      else: copy(tmp, path, stat)
+    cond do
+      # 書き出している間に削除された場合は、元の権限で作り直す
+      stat != nil and File.stat(path) == {:error, :enoent} ->
+        if same_owner?(tmp, stat), do: File.chmod(tmp, permissions(stat))
+        File.rename(tmp, follow_links(path))
+
+      replaceable?(tmp, path, stat) and File.rename(tmp, path) == :ok ->
+        :ok
+
+      true ->
+        # 失敗して一時ファイルを残す場合のために、所有者だけが読めるように戻す
+        if stat, do: File.chmod(tmp, 0o600)
+        copy(tmp, path, stat)
+    end
   end
 
   defp copy(tmp, path, stat) do
@@ -173,16 +175,26 @@ defmodule Exyaml.FileWriter do
   #
   defp replaceable?(_tmp, path, nil), do: File.lstat(path) == {:error, :enoent}
 
-  defp replaceable?(tmp, path, stat) do
-    with {:ok, %File.Stat{type: :regular, links: 1}} <- File.lstat(path),
-         {:ok, tmp_stat} <- File.stat(tmp) do
-      owner_and_permissions(stat) == owner_and_permissions(tmp_stat)
+  defp replaceable?(tmp, path, _stat) do
+    # 書き出している間に権限などが変わることもあるため、今の状態に合わせる
+    with true <- Path.dirname(tmp) == Path.dirname(path),
+         {:ok, %File.Stat{type: :regular, links: 1, access: access} = stat}
+         when access in [:write, :read_write] <- File.lstat(path),
+         true <- same_owner?(tmp, stat) do
+      File.chmod(tmp, permissions(stat))
+      match?({:ok, tmp_stat} when tmp_stat.mode == stat.mode, File.stat(tmp))
     else
       _ -> false
     end
   end
 
-  defp owner_and_permissions(stat), do: {stat.uid, stat.gid, permissions(stat)}
+  # 所有者やグループが違うと、同じ権限でも読める人が変わる
+  defp same_owner?(tmp, stat) do
+    match?(
+      {:ok, tmp_stat} when tmp_stat.uid == stat.uid and tmp_stat.gid == stat.gid,
+      File.stat(tmp)
+    )
+  end
 
   defp permissions(%File.Stat{mode: mode}), do: mode &&& 0o7777
 
