@@ -24,7 +24,6 @@ defmodule Exyaml.KeysOptionTest do
           MapSet.new([%{a: 1}]),
           %{:"a b" => 1, :"" => 2, :é => 3, :"x\ny" => 4, :"a\0" => 5},
           %{:a => 1, 2 => 3, nil => 4, true => 5, ~D[2020-07-24] => 6, [1] => 7},
-          %{nan: 1},
           [a: 1, nil: 2, true: 3]
         ] do
       assert data |> Exyaml.dumps() |> atoms() == data
@@ -55,15 +54,31 @@ defmodule Exyaml.KeysOptionTest do
     assert atoms("a: 1\n!!binary /w==: 2\n") == %{"a" => 1, <<255>> => 2}
   end
 
+  test "a map with the key __struct__ is not a struct" do
+    for value <- ["true", "null", ".nan", "x"] do
+      map = atoms("{__struct__: #{value}, a: 1}")
+      refute is_struct(map)
+      assert map["a"] == 1
+    end
+  end
+
   test "keys are not mixed up with other values" do
-    # the atoms would be the same as the values true, false and nil
-    for word <- ["true", "false", "nil"] do
+    # the atoms have another meaning, such as the values true and .nan
+    for word <- ["true", "false", "nil", "nan", "+inf", "-inf", "__struct__"] do
       assert atoms("a: 1\n'#{word}': 2\n") == %{"a" => 1, word => 2}
       assert atoms("!!omap [a: 1, '#{word}': 2]") == [{"a", 1}, {word, 2}]
     end
 
     # no value gets lost
-    assert atoms(".nan: 1\nnan: 2\n") == %{:nan => 1, "nan" => 2}
+    for yaml <- [
+          ".nan: 1\nnan: 2\n",
+          "? {.nan: 1}\n: a\n? {nan: 1}\n: b\n",
+          "!!set\n? {.nan: 1}\n? {nan: 1}\n",
+          "!!omap [.inf: 1, +inf: 2]"
+        ] do
+      assert atoms(yaml) == Exyaml.loads(yaml)
+    end
+
     assert atoms("a: 1\n'a': 2\n") == %{a: 2}
   end
 

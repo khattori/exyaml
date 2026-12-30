@@ -32,8 +32,9 @@ iex> Exyaml.loads("""
 %{"server" => %{"host" => "example.com", "port" => 8080, "tags" => ["web", "public"]}}
 ```
 
-Keys are strings, so read the values with `config["server"]["port"]`, not with
-`config.server.port`. Exyaml does not create atoms from the names in the input.
+Keys are strings by default, so read the values with `config["server"]["port"]`, not with
+`config.server.port`. Exyaml does not create atoms from the names in the input. To use
+atoms that already exist as keys, see the option `:keys` of `Exyaml.load/2`.
 
 An empty document is loaded as `nil`:
 
@@ -56,7 +57,7 @@ iex> Exyaml.dumps(["8080", "true", "2020-07-24", "plain text"])
 "- '8080'\n- 'true'\n- '2020-07-24'\n- plain text\n"
 ```
 
-Atoms are dumped as strings, so atom keys come back as string keys:
+Atoms are dumped as strings, so atom keys come back as string keys by default:
 
 ```elixir
 iex> %{port: 8080} |> Exyaml.dumps() |> Exyaml.loads()

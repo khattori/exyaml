@@ -105,7 +105,8 @@ Other tags, such as `!!timestamp` and custom tags, raise `Exyaml.ParseError`, to
 
 ## From Elixir to YAML
 
-The last column shows what you get when you load the output again.
+The last column shows what you get when you load the output again without options. The
+option `keys: :existing_atoms`, which is described below, can restore atom keys.
 
 | Elixir | Output | Loaded again |
 |---|---|---|
@@ -139,7 +140,7 @@ iex> MapSet.new([:a, "a"]) |> Exyaml.dumps() |> Exyaml.loads()
 MapSet.new(["a"])
 ```
 
-The keys of a keyword list become strings, like the atom keys of a map. The order and
+By default, the keys of a keyword list become strings, like the atom keys of a map. The order and
 duplicate keys are kept:
 
 ```elixir
@@ -156,7 +157,8 @@ iex> Exyaml.loads(yaml, keys: :existing_atoms)
 ```
 
 If one of the keys is not the name of an existing atom, all string keys of that map stay
-strings, so the result can depend on the code that has been loaded. See `Exyaml.load/2`
+strings, so the result can depend on the code that has been loaded. The same applies if
+one of the keys is a name with a special meaning, such as `"true"`. See `Exyaml.load/2`
 for the details. Do not turn keys from untrusted YAML into atoms with `String.to_atom/1`,
 because atoms are never removed from memory.
 

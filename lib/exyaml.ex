@@ -65,8 +65,9 @@ defmodule Exyaml do
 
   With `:existing_atoms`, the result depends on the code that has been loaded, because an
   atom exists only after a module that contains it has been loaded. The keys also stay
-  strings if one of them is `"true"`, `"false"` or `"nil"`, or if two keys would become
-  the same. Values and the elements of lists and sets are never turned into atoms.
+  strings if one of them is `"true"`, `"false"`, `"nil"`, `"nan"`, `"+inf"`, `"-inf"` or
+  `"__struct__"`, because these atoms have a special meaning. Values and the elements of
+  lists and sets are never turned into atoms.
 
   ## Files written by Exyaml 0.2.1 or earlier
 

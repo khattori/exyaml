@@ -33,6 +33,12 @@ defmodule Exyaml.Loader do
     node_mods: [Exyaml.Timestamp, Exyaml.SetNode, Exyaml.OmapNode]
   ]
 
+  # アトムに変換しないキー
+  #
+  # YAMLの値として読み込まれるアトムと同じになると、「.nan」と「nan」のように別のキーを
+  # 区別できず、値が失われることがある。「__struct__」は、マップが構造体として扱われてしまう
+  @no_atom_keys ["true", "false", "nil", "nan", "+inf", "-inf", "__struct__"]
+
   # 未処理で残っている末尾の数文字を、yamerlに処理させるための改行
   @flush "\n\n\n\n"
 
@@ -285,19 +291,10 @@ defmodule Exyaml.Loader do
     do: Enum.map(seq, &node_to_term(&1, keys))
 
   defp node_to_term({:yamerl_map, :yamerl_node_map, _tag, _pos, pairs}, keys),
-    do: pairs |> pairs_to_terms(keys) |> Map.new() |> convert_map_keys(keys)
+    do: pairs |> pairs_to_terms(keys) |> convert_keys(keys) |> Map.new()
 
   defp pairs_to_terms(pairs, keys),
     do: Enum.map(pairs, fn {key, val} -> {node_to_term(key, keys), node_to_term(val, keys)} end)
-
-  defp convert_map_keys(map, :strings), do: map
-
-  defp convert_map_keys(map, keys) do
-    converted = map |> Map.to_list() |> convert_keys(keys) |> Map.new()
-
-    # 「.nan」と「nan」のように、変換すると同じになるキーがあれば、値が失われないように変換しない
-    if map_size(converted) == map_size(map), do: converted, else: map
-  end
 
   #
   # 文字列のキーを、既にあるアトムに変換する
@@ -312,8 +309,7 @@ defmodule Exyaml.Loader do
     :no_atom -> pairs
   end
 
-  # 真偽値やnilと区別できなくなるアトムには変換しない
-  defp existing_atom(key) when key in ["true", "false", "nil"], do: throw(:no_atom)
+  defp existing_atom(key) when key in @no_atom_keys, do: throw(:no_atom)
 
   defp existing_atom(key) when is_binary(key) do
     String.to_existing_atom(key)
