@@ -73,6 +73,7 @@ raised:
 | Invalid YAML, an unsupported tag, or a file that is not in UTF-8 | `Exyaml.ParseError` |
 | A string that is not in UTF-8 | `IO.StreamError` |
 | Some invalid escapes in double-quoted text, such as `"\x0x"` | `UnicodeConversionError` or `ErlangError` |
+| A few other kinds of invalid YAML, as described in the [known limitations](limitations.md#some-syntax-errors-are-not-raised-as-parseerror) | `ArgumentError` or `FunctionClauseError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
 | The file cannot be opened for loading | `File.Error` |
 | The file cannot be opened for dumping | `MatchError` |
@@ -100,11 +101,13 @@ rescue
     Exyaml.DocumentError,
     IO.StreamError,
     UnicodeConversionError,
-    ErlangError
+    ErlangError,
+    ArgumentError,
+    FunctionClauseError
   ] ->
     {:error, Exception.message(error)}
 end
 ```
 
-The last two exceptions are needed because of a
+The last four exceptions are needed because of a
 [known limitation](limitations.md#some-syntax-errors-are-not-raised-as-parseerror).

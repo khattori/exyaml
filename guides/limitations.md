@@ -51,10 +51,14 @@ iex> Exyaml.loads("base: &base\n  a: 1\nitem:\n  <<: *base\n  b: 2")
 
 ### Some syntax errors are not raised as `ParseError`
 
-Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
-`ErlangError`.
+- Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
+  `ErlangError`. ([#42](https://github.com/khattori/exyaml/issues/42))
+- A number or boolean after a `%YAML 1.1` line without a following `---` raises
+  `FunctionClauseError`. ([#48](https://github.com/khattori/exyaml/issues/48))
+- An alias without an anchor raises `ArgumentError` if its name has characters outside
+  Latin-1, such as `*日本`.
+
 [Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
-([#42](https://github.com/khattori/exyaml/issues/42))
 
 ### Line numbers are wrong after the first document
 
