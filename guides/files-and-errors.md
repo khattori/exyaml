@@ -25,7 +25,9 @@ Exyaml.load() |> Exyaml.dump()
 ```
 
 The locale must use UTF-8, for example `LANG=C.UTF-8`. With another locale, such as
-`LC_ALL=C`, characters outside ASCII are garbled without an error.
+`LC_ALL=C`, characters outside ASCII are garbled without an error. The input must be in
+UTF-8 too: unlike in a file, invalid bytes in the standard input are not reported, but
+garbled.
 
 You can also pass an open device. Open files with `:utf8`:
 
@@ -70,9 +72,11 @@ raised:
 |---|---|
 | Invalid YAML, an unsupported tag, or a file that is not in UTF-8 | `Exyaml.ParseError` |
 | A string that is not in UTF-8 | `IO.StreamError` |
+| Some invalid escapes in double-quoted text, such as `"\x0x"` | `UnicodeConversionError` or `ErlangError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
 | The file cannot be opened | `MatchError` |
 | The value cannot be dumped | usually `FunctionClauseError` or `Protocol.UndefinedError` |
+| The output cannot be written, for example because the disk is full | usually `ArgumentError` |
 | The output was only partly copied over the old file | `File.CopyError` |
 
 `Exyaml.ParseError` has the fields `line` and `col`, which can be `nil`. Use
@@ -90,7 +94,13 @@ To handle errors as values, wrap the call:
 def parse(text) do
   {:ok, Exyaml.loads(text)}
 rescue
-  error in [Exyaml.ParseError, Exyaml.DocumentError, IO.StreamError] ->
+  error in [
+    Exyaml.ParseError,
+    Exyaml.DocumentError,
+    IO.StreamError,
+    UnicodeConversionError,
+    ErlangError
+  ] ->
     {:error, Exception.message(error)}
 catch
   # Some syntax errors are thrown instead of raised
@@ -98,5 +108,5 @@ catch
 end
 ```
 
-The `catch` clause is needed because of a
-[known limitation](limitations.md#some-syntax-errors-are-thrown).
+The last two exceptions and the `catch` clause are needed because of a
+[known limitation](limitations.md#some-syntax-errors-are-not-raised-as-parseerror).

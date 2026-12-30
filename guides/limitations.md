@@ -8,8 +8,8 @@ bugs or gaps in Exyaml that are not fixed in this version.
 ### Aliases of flow collections have the wrong value
 
 If an anchor is on the same line as a collection in flow style, `{...}` or `[...]`, an
-alias stands for the first key or element instead of the collection. An alias of an empty flow collection
-is also wrong. No error is raised:
+alias stands for the first scalar inside the collection, however deeply it is nested,
+instead of the collection. An alias of an empty flow collection is also wrong. No error is raised:
 
 ```elixir
 iex> Exyaml.loads("a: &x {id: 1}\nb: *x")
@@ -30,13 +30,15 @@ iex> Exyaml.loads("a: &x\n  {id: 1}\nb: *x")
 
 ### Some text is loaded as the number 0
 
-`-`, `+`, `0x` and `0o` are loaded as 0 when they are a whole value. No error is raised.
-Quote them to get a string:
+`-`, `+`, `0x` and `0o` are loaded as 0 when they are a whole value, and so are `0x` and
+`0o` with a sign, such as `-0x`. No error is raised. Quote them to get a string:
 
 ```elixir
 iex> Exyaml.loads("{phone: -, fax: '-'}")
 %{"phone" => 0, "fax" => "-"}
 ```
+
+([#41](https://github.com/khattori/exyaml/issues/41))
 
 ### Merge keys are not expanded
 
@@ -47,12 +49,14 @@ iex> Exyaml.loads("base: &base\n  a: 1\nitem:\n  <<: *base\n  b: 2")
 %{"base" => %{"a" => 1}, "item" => %{"<<" => %{"a" => 1}, "b" => 2}}
 ```
 
-### Some syntax errors are thrown
+### Some syntax errors are not raised as `ParseError`
 
-A few syntax errors are thrown as `{:yamerl_exception, _}` instead of raised as
-`Exyaml.ParseError`, so `rescue` does not handle them.
-[Files, streams and errors](files-and-errors.md#errors) shows how to handle both.
-([#38](https://github.com/khattori/exyaml/issues/38))
+A few syntax errors are thrown as `{:yamerl_exception, _}`, so `rescue` does not handle
+them. Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
+`ErlangError`.
+[Files, streams and errors](files-and-errors.md#errors) shows how to handle all of them.
+([#38](https://github.com/khattori/exyaml/issues/38),
+[#42](https://github.com/khattori/exyaml/issues/42))
 
 ### Line numbers are wrong after the first document
 
@@ -108,6 +112,12 @@ iex> ".inf" |> Exyaml.loads() |> Exyaml.dumps()
 Ranges and streams are not supported, but not all of them raise an error. Empty ones are
 dumped as an empty value, and a stream of two-element tuples is dumped as a map. Convert them with `Enum.to_list/1` first.
 ([#37](https://github.com/khattori/exyaml/issues/37))
+
+### A failed `dump_all` to a device leaves a separator
+
+If an element cannot be dumped to an open device, its `---` stays in the output and is
+loaded as an extra `nil`. Files given as a path are not affected.
+([#43](https://github.com/khattori/exyaml/issues/43))
 
 ### Dumping to `/dev/stdout` can delete earlier output
 

@@ -137,7 +137,10 @@ iex> Exyaml.dumps(%{"options" => Map.new(timeout: 5000)})
 
 ### Values that are not supported
 
-Tuples, ranges, functions and most structs cannot be dumped. Convert them to a
+Tuples, ranges, functions and most structs are not supported. Most of them raise an
+error, but
+[some ranges and streams](limitations.md#some-ranges-and-streams-do-not-raise-an-error)
+are dumped as something else. Convert them to a
 supported value first, for example a tuple with `Tuple.to_list/1` and your own struct
 with `Map.from_struct/1`:
 
