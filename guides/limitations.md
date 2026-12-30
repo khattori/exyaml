@@ -65,11 +65,6 @@ a set like in the last item.
 
 [Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
 
-### Line numbers are wrong after the first document
-
-With multiple documents, the line in `Exyaml.ParseError` is not counted from the start
-of the input. ([#11](https://github.com/khattori/exyaml/issues/11))
-
 ### Multiple documents are not loaded lazily
 
 `Exyaml.load_all/1` and `Exyaml.loads_all/1` read the whole input before they return.

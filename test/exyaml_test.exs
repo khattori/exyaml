@@ -468,6 +468,61 @@ bar:
     end
   end
 
+  describe "the line of an error" do
+    @describetag :tmp_dir
+
+    for {reason, cases} <- [
+          "after other documents": [
+            {"---\na: 1\n---\nb: 1\n- x\n", "line 5, col 1"},
+            {"---\na: 1\n---\nb: 1\n---\nc: \f\n", "line 6"},
+            {"---\na: 1\n---\n\n---\n]", "line 6, col 1"},
+            # the separator line itself
+            {"a: 1\n--- ]\n", "line 2, col 5"}
+          ],
+          "after the end of a document": [
+            {"a: 1\n...\nb: 1\n- x\n", "line 4, col 1"},
+            {"a: 1\n...\n\n# c\n---\nb: ]\n", "line 6, col 4"},
+            {"a: 1\n...\n...\nb: ]\n", "line 4, col 4"}
+          ],
+          "after comments and directives": [
+            {"# c\n---\na: ]\n", "line 3, col 4"},
+            {"%YAML 1.2\n---\na: ]\n", "line 3, col 4"},
+            {"\n\n# c\n--- \na: ]\n", "line 5, col 4"}
+          ],
+          "with other line breaks": [
+            {"a: 1\r\n---\r\nb: ]\r\n", "line 3, col 4"}
+          ],
+          "for all kinds of errors": [
+            {"a\n---\nb: !!int x\n", "line 3, col 10"},
+            {"a\n---\n!!set {b: 1}\n", "line 3, col 11"},
+            {"a\n---\n!!omap\n- {}\n", "line 4, col 3"},
+            {"a\n---\nb: *x\n", "line 3, col 4"},
+            {"a\n---\nb: &x {c: 1} ]\n", "line 3, col 14"},
+            {"a\n---\nb: [1", "line 3, col 6"},
+            {"a\n---\n- [\n  {a: b:", "line 4, col 9"},
+            {"a\n---\nk:\n  !!set\n  ? a\nb: ]\n", "line 6, col 4"}
+          ]
+        ] do
+      @cases cases
+      test "is counted from the start of the input: #{reason}", %{tmp_dir: tmp_dir} do
+        path = Path.join(tmp_dir, "error.yml")
+
+        for {yaml, position} <- @cases do
+          File.write!(path, yaml)
+
+          for load <- [
+                fn -> yaml |> Exyaml.loads_all() |> Enum.to_list() end,
+                fn -> path |> Exyaml.load_all() |> Enum.to_list() end
+              ] do
+            error = assert_raise Exyaml.ParseError, load
+            message = Exception.message(error)
+            assert {yaml, message} == {yaml, "#{error.message}: #{position}"}
+          end
+        end
+      end
+    end
+  end
+
   @tag :tmp_dir
   test "input that ends with a colon in a flow collection raises a ParseError", %{tmp_dir: dir} do
     path = Path.join(dir, "test.yml")

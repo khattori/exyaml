@@ -91,11 +91,12 @@ defmodule Exyaml.Loader do
   end
 
   defp stream_start(io_device, source),
-    do: {io_device, new_parser(source, @copy_limit), 1}
+    do: {io_device, new_parser(source, @copy_limit, 1), 1}
 
   # copiesは、エイリアスで複製できる値の数の残り
-  defp new_parser(source, copies) do
-    parser = :yamerl_constr.new(source, @parser_options)
+  # lineは、パーサーに最初に渡す行の、入力の先頭から数えた行番号
+  defp new_parser(source, copies, line) do
+    parser = source |> :yamerl_constr.new(@parser_options) |> put_elem(9, line)
     # パーサーがトークンを渡す関数
     put_elem(parser, 27, parser |> elem(27) |> number_anchors(%{}, copies))
   end
@@ -205,7 +206,7 @@ defmodule Exyaml.Loader do
           raise Exyaml.ParseError, message: "Invalid UTF-8 encoding", line: line
 
         data ->
-          do_stream(data, parser)
+          do_stream(data, parser, line)
       end
 
     {doc, {io_device, parser, line + 1}}
@@ -217,10 +218,10 @@ defmodule Exyaml.Loader do
   #
   # 読み込んだ文字列データをパーサーに入力していく
   #
-  defp do_stream({:error, reason}, _parser), do: raise(IO.StreamError, reason: reason)
-  defp do_stream(:eof, parser), do: parser_next(parser, last_chunk(parser), nil)
+  defp do_stream({:error, reason}, _parser, _line), do: raise(IO.StreamError, reason: reason)
+  defp do_stream(:eof, parser, _line), do: parser_next(parser, last_chunk(parser), nil)
 
-  defp do_stream(data, parser) do
+  defp do_stream(data, parser, line) do
     data = to_string(data)
     parser = add_copies(parser, byte_size(data))
 
@@ -229,11 +230,11 @@ defmodule Exyaml.Loader do
     #
     cond do
       Regex.match?(@re_document_sep, data) ->
-        {doc, parser} = parser_restart(parser)
+        {doc, parser} = parser_restart(parser, "", line)
         feed_line(parser, data, doc)
 
       Regex.match?(@re_document_end, data) ->
-        parser_restart(parser, data)
+        parser_restart(parser, data, line + 1)
 
       true ->
         parser |> close_pending_keys(data) |> feed_line(data, [])
@@ -477,11 +478,11 @@ defmodule Exyaml.Loader do
   end
 
   #
-  # 解析処理を終了し、解析結果と新しいパーサを返す
+  # 解析処理を終了し、解析結果と、next_lineの行から始める新しいパーサを返す
   #
-  defp parser_restart(parser, last_data \\ "") do
+  defp parser_restart(parser, last_data, next_line) do
     {doc, copies} = parser_next(parser, last_data, nil)
-    {doc, parser |> get_parser_source() |> new_parser(copies)}
+    {doc, parser |> get_parser_source() |> new_parser(copies, next_line)}
   end
 
   defp get_parser_source(parser), do: elem(parser, 1)
