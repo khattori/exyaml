@@ -75,6 +75,13 @@ defmodule Exyaml.FileWriterTest do
     assert (File.stat!(path).mode &&& 0o777) == 0o600
   end
 
+  test "permissions changed while writing are kept", %{path: path} do
+    File.chmod!(path, 0o644)
+    assert Exyaml.dump_all(path, Stream.map([1], fn _ -> File.chmod!(path, 0o600) end)) == :ok
+    assert (File.stat!(path).mode &&& 0o777) == 0o600
+    assert Exyaml.load(path) == "ok"
+  end
+
   test "symbolic links are followed", %{tmp_dir: dir, path: path} do
     File.mkdir!(Path.join(dir, "links"))
     link = Path.join(dir, "links/link.yml")
@@ -98,6 +105,21 @@ defmodule Exyaml.FileWriterTest do
     assert Exyaml.dump(link, "new") == :ok
     assert File.read_link!(link) == "new.yml"
     assert File.read!(Path.join(dir, "new.yml")) == "new\n"
+  end
+
+  test "a missing file behind a link is written in its own directory", %{tmp_dir: dir} do
+    # so that it can be renamed, and a failure cannot leave an incomplete file
+    File.mkdir_p!(Path.join(dir, "real/sub"))
+    File.ln_s!("real/sub", Path.join(dir, "sub"))
+    File.ln_s!("../new.yml", Path.join(dir, "real/sub/second.yml"))
+    link = Path.join(dir, "link.yml")
+    File.ln_s!("sub/second.yml", link)
+
+    names = Stream.map([1], fn _ -> File.ls!(Path.join(dir, "real")) -- ["sub"] end)
+    assert Exyaml.dump_all(link, names) == :ok
+    assert [".exyaml-" <> _] = Exyaml.load(link)
+    assert File.read_link!(link) == "sub/second.yml"
+    assert Enum.sort(File.ls!(Path.join(dir, "real"))) == ["new.yml", "sub"]
   end
 
   test "hard links keep sharing the content", %{tmp_dir: dir, path: path} do
@@ -145,6 +167,88 @@ defmodule Exyaml.FileWriterTest do
     end
   end
 
+  test "a write-only file that cannot be opened is not damaged", %{tmp_dir: dir, path: path} do
+    File.chmod!(path, 0o200)
+    stream = Stream.map([1], fn _ -> File.chmod!(path, 0o000) end)
+
+    assert catch_error(Exyaml.dump_all(path, stream)) == {:badmatch, {:error, :eacces}}
+    assert File.ls!(dir) == ["test.yml"]
+    File.chmod!(path, 0o600)
+    assert File.read!(path) == "old: data\n"
+  end
+
+  # The groups of the user other than the one that new files get
+  @other_group (if System.find_executable("id") do
+                  {groups, 0} = System.cmd("id", ["-G"])
+                  {main_group, 0} = System.cmd("id", ["-g"])
+                  List.first(String.split(groups) -- String.split(main_group))
+                end)
+
+  @tag skip: @other_group == nil and "needs a user with a second group"
+  test "the output is private if the group cannot be kept", %{tmp_dir: dir, path: path} do
+    group = String.to_integer(@other_group)
+    File.chgrp!(path, group)
+    File.chmod!(path, 0o640)
+
+    modes =
+      Stream.map([1], fn _ ->
+        for ".exyaml-" <> _ = name <- File.ls!(dir),
+            do: File.stat!(Path.join(dir, name)).mode &&& 0o777
+      end)
+
+    assert Exyaml.dump_all(path, modes) == :ok
+    assert Exyaml.load(path) == [0o600]
+    stat = File.stat!(path)
+    assert {stat.gid, stat.mode &&& 0o777} == {group, 0o640}
+  end
+
+  test "the output is private while writing, also in the system directory", %{tmp_dir: dir} do
+    sub = Path.join(dir, "sub")
+    path = Path.join(sub, "test.yml")
+    File.mkdir!(sub)
+    File.write!(path, "old: data\n")
+    File.chmod!(path, 0o644)
+    before = tmp_files(System.tmp_dir!())
+
+    # In the directory of the file, and in the system directory if that is not possible
+    modes =
+      Stream.map([1], fn _ ->
+        for tmp <- tmp_files(sub) ++ (tmp_files(System.tmp_dir!()) -- before),
+            do: File.stat!(tmp).mode &&& 0o777
+      end)
+
+    assert Exyaml.dump_all(path, modes) == :ok
+    assert Exyaml.load(path) == [0o600]
+    File.chmod!(sub, 0o500)
+    on_exit(fn -> File.chmod!(sub, 0o700) end)
+    assert Exyaml.dump_all(path, modes) == :ok
+    assert Exyaml.load(path) == [0o600]
+    assert (File.stat!(path).mode &&& 0o777) == 0o644
+  end
+
+  defp tmp_files(dir), do: Path.wildcard(Path.join(dir, ".exyaml-*.tmp"), match_dot: true)
+
+  test "a file deleted while writing gets its permissions back", %{tmp_dir: dir, path: path} do
+    link = Path.join(dir, "link.yml")
+    File.ln_s!("test.yml", link)
+
+    for target <- [path, link] do
+      File.write!(path, "old: data\n")
+      File.chmod!(path, 0o600)
+
+      stream =
+        Stream.map(["new"], fn data ->
+          File.rm!(path)
+          data
+        end)
+
+      assert Exyaml.dump_all(target, stream) == :ok
+      assert Exyaml.load(path) == "new"
+      assert (File.stat!(path).mode &&& 0o777) == 0o600
+      assert File.read_link!(link) == "test.yml"
+    end
+  end
+
   test "a missing directory is reported before any data is processed", %{tmp_dir: dir} do
     stream = Stream.map([1], fn _ -> flunk("the stream was read") end)
     error = catch_error(Exyaml.dump_all(Path.join(dir, "missing/test.yml"), stream))
@@ -157,6 +261,109 @@ defmodule Exyaml.FileWriterTest do
     :rand.seed(:exsss, {1, 2, 3})
     assert Exyaml.dump(path, "new") == :ok
     assert :rand.uniform() == expected
+  end
+
+  describe "when the output cannot be copied over the file" do
+    # The copy is used here because the file has a symbolic link or a hard link
+    setup %{tmp_dir: dir} do
+      link = Path.join(dir, "link.yml")
+      File.ln_s!("test.yml", link)
+      {:ok, link: link}
+    end
+
+    @describetag skip: System.find_executable("prlimit") == nil and "needs prlimit (Linux)"
+
+    test "a larger output keeps the file", %{tmp_dir: dir, path: path, link: link} do
+      hard_link = Path.join(dir, "hard.yml")
+      File.ln!(path, hard_link)
+
+      for target <- [link, path, hard_link] do
+        assert dump_with_limit(target, 7000, 5000) =~ "{:error, :efbig}"
+        assert File.read!(path) == "old: data\n"
+        assert Enum.sort(File.ls!(dir)) == ["hard.yml", "link.yml", "test.yml"]
+      end
+    end
+
+    test "the output is left if the file is damaged", %{tmp_dir: dir, path: path, link: link} do
+      File.write!(path, String.duplicate("o", 9000))
+      message = dump_with_limit(link, 7000, 5000)
+
+      assert [tmp] = File.ls!(dir) -- ["link.yml", "test.yml"]
+      assert message =~ inspect(Path.join(dir, tmp))
+      assert message =~ inspect(link)
+      assert File.read!(Path.join(dir, tmp)) == "---\n#{String.duplicate("x", 7000)}\n"
+    end
+
+    test "the output is left if a write-only file is damaged", context do
+      %{tmp_dir: dir, path: path, link: link} = context
+      File.chmod!(path, 0o200)
+      message = dump_with_limit(link, 7000, 5000)
+
+      assert [tmp] = File.ls!(dir) -- ["link.yml", "test.yml"]
+      assert message =~ inspect(Path.join(dir, tmp))
+      assert File.read!(Path.join(dir, tmp)) == "---\n#{String.duplicate("x", 7000)}\n"
+    end
+
+    test "a missing file whose name is not UTF-8 is not copied either", %{tmp_dir: dir} do
+      link = Path.join(dir, "raw.yml")
+      :ok = :file.make_symlink("new\xFF", link)
+      # Tools that go through all files of the project, such as the ones for caches in the CI,
+      # can fail on such names
+      on_exit(fn ->
+        :file.delete(Path.join(dir, "new\xFF"))
+        File.rm!(link)
+      end)
+
+      # there is nothing left to fail once the output has been written
+      assert dump_with_limit(link, 7000, 5000) =~ "no error"
+      assert File.stat!(link).size == 7005
+    end
+
+    # A full disk is simulated by a limit on the size of files, which is set when all data
+    # has been written to the temporary file. It needs a separate Erlang VM that ignores the
+    # signal sent at the limit, because the signal would stop the VM.
+    defp dump_with_limit(path, size, limit) do
+      code = ~S"""
+      [path, size, limit] = System.argv()
+      data = String.duplicate("x", String.to_integer(size))
+
+      next = fn
+        [] -> {:halt, []}
+        data -> {data, []}
+      end
+
+      set_limit = fn _ ->
+        {_, 0} = System.cmd("prlimit", ["--pid", System.pid(), "--fsize=#{limit}:"])
+      end
+
+      try do
+        Exyaml.dump_all(path, Stream.resource(fn -> [data] end, next, set_limit))
+        IO.puts("no error")
+      rescue
+        error -> IO.puts(Exception.message(error))
+      end
+      """
+
+      code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+      args = code_paths ++ ["-e", code, path, to_string(size), to_string(limit)]
+      command = ~s(trap "" XFSZ; exec elixir "$@")
+      {output, 0} = System.cmd("sh", ["-c", command, "sh" | args], stderr_to_stdout: true)
+      output
+    end
+  end
+
+  test "copying over the file works for all sizes", %{tmp_dir: dir, path: path} do
+    link = Path.join(dir, "link.yml")
+    File.ln_s!("test.yml", link)
+    inode = File.stat!(path).inode
+
+    for old <- [0, 1, 99, 100, 101, 200_000], new <- [0, 1, 96, 97, 98, 200_000] do
+      File.write!(path, String.duplicate("o", old))
+      assert Exyaml.dump(link, String.duplicate("x", new)) == :ok
+      assert Exyaml.load(path) == String.duplicate("x", new)
+      assert File.stat!(path).size == byte_size(Exyaml.dumps(String.duplicate("x", new)))
+      assert File.stat!(path).inode == inode
+    end
   end
 
   test "a device is written directly" do

@@ -37,8 +37,28 @@ This file lists the changes that matter to users of Exyaml. While the version is
   that uses yamerl directly and relied on it for timestamps has to set it itself.
   ([#17](https://github.com/khattori/exyaml/issues/17))
 
+- If the old content of a file is lost because copying the output over it fails,
+  `File.CopyError` is raised instead of `MatchError`, and the temporary file with the
+  output is not deleted. This concerns only files that cannot be replaced by renaming,
+  as described under "Fixed".
+  ([#23](https://github.com/khattori/exyaml/issues/23))
+
 ### Fixed
 
+- `dump/2` and `dump_all/2` no longer lose the old content when the disk is full and
+  the output has to be copied over the file, for example because the path is a symbolic
+  link. The space is reserved before the old content is changed. This is not possible
+  for a file that cannot be read, and may not help on file systems that use new space
+  for overwriting. In these cases, the output is left in a temporary file, which the
+  error names.
+  ([#23](https://github.com/khattori/exyaml/issues/23))
+- If the path is a symbolic link to a file that does not exist yet, a failure no longer
+  leaves an incomplete file.
+  ([#23](https://github.com/khattori/exyaml/issues/23))
+- When an existing file is replaced, the temporary file is readable only by its owner
+  until it is finished. If the file is deleted in the meantime, it is created again with
+  its old permissions.
+  ([#23](https://github.com/khattori/exyaml/issues/23))
 - Time zones and fractional seconds are no longer lost, and text that merely contains
   a date or time is loaded as a string.
   ([#17](https://github.com/khattori/exyaml/issues/17))
