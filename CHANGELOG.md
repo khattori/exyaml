@@ -18,6 +18,21 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - The same applies to `?` as the start of a mapping key. For example, `"- ?"` is loaded as
   `[%{nil => nil}]` instead of `["?"]`, and `"a: ?"` raises `Exyaml.ParseError`.
   ([#63](https://github.com/khattori/exyaml/issues/63))
+- Aliases of collections in flow style, and of anchor names that are used again inside a
+  collection with the same name, have another value, as described under "Fixed".
+  A collection that contains an alias of itself, such as `&x [1, *x]`, raises
+  `Exyaml.ParseError`.
+  ([#40](https://github.com/khattori/exyaml/issues/40))
+
+### Fixed
+
+- If an anchor name is used again inside a collection with the same anchor name, later
+  aliases have the value of the inner anchor, which is the last one. For example, `b` in
+  `"a: &x [&x 1, 2]\nb: *x"` is 1.
+  ([#40](https://github.com/khattori/exyaml/issues/40))
+- An alias of a collection in flow style has the value of the whole collection. For
+  example, `b` in `"a: &x {id: 1}\nb: *x"` is `%{"id" => 1}` instead of `"id"`.
+  ([#40](https://github.com/khattori/exyaml/issues/40))
 
 ## 0.5.0 (2026-12-30)
 

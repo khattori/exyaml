@@ -5,29 +5,6 @@ bugs or gaps in Exyaml that are not fixed in this version.
 
 ## Loading
 
-### Aliases of flow collections have the wrong value
-
-If an anchor is on the same line as a collection in flow style, `{...}` or `[...]`, an
-alias stands for the first scalar inside the collection, however deeply it is nested,
-instead of the collection. An alias of an empty flow collection is also wrong. No error is raised:
-
-```elixir
-iex> Exyaml.loads("a: &x {id: 1}\nb: *x")
-%{"a" => %{"id" => 1}, "b" => "id"}
-```
-
-This comes from yamerl. Use block style, or start a new line after the anchor:
-
-```elixir
-iex> Exyaml.loads("a: &x\n  id: 1\nb: *x")
-%{"a" => %{"id" => 1}, "b" => %{"id" => 1}}
-
-iex> Exyaml.loads("a: &x\n  {id: 1}\nb: *x")
-%{"a" => %{"id" => 1}, "b" => %{"id" => 1}}
-```
-
-([#40](https://github.com/khattori/exyaml/issues/40))
-
 ### Merge keys are not expanded
 
 `<<` is loaded as an ordinary key:
