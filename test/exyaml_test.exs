@@ -374,6 +374,22 @@ bar:
     end
   end
 
+  test "syntax errors with several messages from yamerl raise a ParseError" do
+    unmatched = "The sequence closing character doesn't match any opening character"
+
+    for {yaml, message} <- [
+          # an error and a warning
+          {"c: [1\nd: }\n",
+           "A mapping closing character is used to close a sequence collection: line 2, col 4"},
+          # the first of several errors
+          {"]\n[", unmatched <> ": line 1, col 1"},
+          {"a: 1\nb: ]\nc: ]\n", unmatched <> ": line 2, col 4"}
+        ],
+        load <- [&Exyaml.loads/1, &Exyaml.loads_all/1] do
+      assert_raise Exyaml.ParseError, message, fn -> load.(yaml) end
+    end
+  end
+
   describe "UTF-8 files" do
     @describetag :tmp_dir
 
