@@ -6,11 +6,17 @@ defmodule Exyaml.FileWriter do
 
   import Bitwise
 
+  # 一時ファイルを用意できないときに、File.Errorで示す操作
+  @create_tmp "create a temporary file for"
+
   #
   # pathに書き出すためのデバイスをfunに渡す
   #
   # funが失敗した場合、既存のファイルの内容は変わらず、新しいファイルも作られない
   #
+  # 空のパスは、データを処理する前にエラーにする
+  def write("", _fun), do: raise(File.Error, reason: :enoent, action: "open", path: "")
+
   def write(path, fun) do
     case File.stat(path) do
       {:ok, %File.Stat{type: :regular, access: access} = stat}
@@ -49,11 +55,14 @@ defmodule Exyaml.FileWriter do
   defp write_via_tmp(path, given_path, stat, fun) do
     tmp =
       case create_tmp(path) do
-        {:ok, tmp} -> tmp
-        {:error, reason} -> raise File.Error, reason: reason, action: "open", path: given_path
+        {:ok, tmp} ->
+          tmp
+
+        {:error, action, reason} ->
+          raise File.Error, reason: reason, action: action, path: given_path
       end
 
-    write_tmp(tmp, stat, fun)
+    write_tmp(tmp, given_path, stat, fun)
 
     case replace(tmp, path, stat) do
       {:damaged, reason} ->
@@ -70,14 +79,17 @@ defmodule Exyaml.FileWriter do
     end
   end
 
-  defp write_tmp(tmp, stat, fun) do
-    {:ok, _result} =
+  defp write_tmp(tmp, given_path, stat, fun) do
+    result =
       File.open(tmp, [:write, :utf8], fn io ->
         # 内容をほかのユーザーに読まれないように、元の権限に合わせるのは置き換える直前にする
         # 権限を変更できないファイルシステムもあるため、失敗しても続ける
         if stat, do: File.chmod(tmp, 0o600)
         fun.(io)
       end)
+
+    with {:error, reason} <- result,
+         do: raise(File.Error, reason: reason, action: @create_tmp, path: given_path)
   catch
     kind, reason ->
       File.rm(tmp)
@@ -212,14 +224,22 @@ defmodule Exyaml.FileWriter do
   # 空の一時ファイルを、置き換えるファイルと同じディレクトリに作る
   #
   # 作れない場合でも、pathが既にあれば内容のコピーはできるため、システムの一時ディレクトリに作る
+  # 失敗した場合は、エラーで示す操作と理由を返す
   #
   defp create_tmp(path) do
     with {:error, reason} <- create_tmp_in(Path.dirname(path)) do
       case File.lstat(path) do
-        {:ok, _stat} -> create_tmp_in(System.tmp_dir!())
-        {:error, _reason} -> {:error, reason}
+        {:ok, _stat} -> create_tmp_in_system_dir(reason)
+        {:error, _reason} -> {:error, "open", reason}
       end
     end
+  end
+
+  defp create_tmp_in_system_dir(reason) do
+    dir = System.tmp_dir()
+
+    with {:error, reason} <- if(dir, do: create_tmp_in(dir), else: {:error, reason}),
+         do: {:error, @create_tmp, reason}
   end
 
   defp create_tmp_in(dir) do

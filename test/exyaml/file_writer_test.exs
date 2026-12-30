@@ -279,6 +279,58 @@ defmodule Exyaml.FileWriterTest do
     end
   end
 
+  test "an empty path is reported before any data is processed" do
+    stream = Stream.map([1], fn _ -> flunk("the stream was read") end)
+    error = assert_raise File.Error, fn -> Exyaml.dump_all("", stream) end
+    assert %File.Error{action: "open", path: "", reason: :enoent} = error
+  end
+
+  test "a missing temporary file is not blamed on the file", %{tmp_dir: dir} do
+    sub = Path.join(dir, "sub")
+    path = Path.join(sub, "test.yml")
+    File.mkdir!(sub)
+    File.write!(path, "old: data\n")
+    File.chmod!(sub, 0o555)
+
+    # files cannot be created in a directory without the permission to enter it
+    system_dir = Path.join(dir, "system")
+    File.mkdir!(system_dir)
+    File.chmod!(system_dir, 0o600)
+    old = System.get_env("TMPDIR")
+    System.put_env("TMPDIR", system_dir)
+
+    on_exit(fn ->
+      if old, do: System.put_env("TMPDIR", old), else: System.delete_env("TMPDIR")
+      File.chmod!(sub, 0o755)
+      File.chmod!(system_dir, 0o755)
+    end)
+
+    error = assert_raise File.Error, fn -> Exyaml.dump(path, "new") end
+    message = "could not create a temporary file for #{inspect(path)}: permission denied"
+    assert Exception.message(error) == message
+    assert File.read!(path) == "old: data\n"
+  end
+
+  test "a temporary file that cannot be opened raises a File.Error", %{tmp_dir: dir} do
+    # the umask can only be set for a separate Erlang VM
+    path = Path.join(dir, "new.yml")
+    code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+
+    code = ~S"""
+    try do
+      Exyaml.dump(hd(System.argv()), "new")
+    rescue
+      error in File.Error -> IO.puts(Exception.message(error))
+    end
+    """
+
+    args = ["-c", ~s(umask 0777; exec elixir "$@"), "sh" | code_paths] ++ ["-e", code, path]
+    {output, 0} = System.cmd("sh", args, stderr_to_stdout: true)
+
+    assert output =~ "could not create a temporary file for #{inspect(path)}: permission denied"
+    assert File.ls!(dir) == ["test.yml"]
+  end
+
   test "the random numbers of the caller are not affected", %{path: path} do
     :rand.seed(:exsss, {1, 2, 3})
     expected = :rand.uniform()
