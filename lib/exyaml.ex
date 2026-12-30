@@ -185,8 +185,17 @@ defmodule Exyaml do
   - lists, including keyword lists
   - `MapSet` structs and maps
 
+  There are two limitations:
+
+  - Exyaml cannot load the output for `MapSet` structs and non-empty keyword lists.
+    `Exyaml.ParseError` is raised.
+  - The output for a keyword list is wrong if one of its values is a non-empty map, a
+    `MapSet` struct, a non-empty keyword list, a multi-line string or a long binary.
+    Use a map instead of the keyword list.
+
   Other values, such as tuples, ranges, functions and other structs, are not
-  supported and normally raise an error.
+  supported. Most of them raise an error, but some enumerable structs, such as empty
+  ranges, are dumped as something else.
 
   ## Files
 
