@@ -76,7 +76,8 @@ raised:
 | A few other kinds of invalid YAML, as described in the [known limitations](limitations.md#some-syntax-errors-are-not-raised-as-parseerror) | `ArgumentError` or `FunctionClauseError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
 | The file cannot be opened, or a temporary file for the output cannot be created | `File.Error` |
-| The value cannot be dumped | `ArgumentError` for structs, usually `FunctionClauseError` for other values |
+| The value cannot be dumped | `ArgumentError` for structs, usually `FunctionClauseError` for other values, including streams that are functions |
+| The value for `dump_all` or `dumps_all` is not enumerable | `Protocol.UndefinedError` |
 | The output cannot be written, for example because the disk is full | usually `ArgumentError`, or `File.Error` if the finished output cannot replace the old file |
 | The output was only partly copied over the old file | `File.CopyError` |
 
