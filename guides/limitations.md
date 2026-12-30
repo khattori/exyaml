@@ -80,14 +80,6 @@ See [Files, streams and errors](files-and-errors.md#standard-input-and-output-an
 
 ## Dumping
 
-### Sets and keyword lists cannot be loaded again
-
-`MapSet` structs are dumped with the tag `!!set`, and keyword lists that are not empty
-with `!!omap`. Exyaml raises `Exyaml.ParseError` for these tags.
-([#14](https://github.com/khattori/exyaml/issues/14))
-
-[Data types](data-types.md#from-elixir-to-yaml) shows how to convert them.
-
 ### Infinity and NaN become strings
 
 `.inf`, `-.inf` and `.nan` are loaded as `:"+inf"`, `:"-inf"` and `:nan`, but these

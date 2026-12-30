@@ -80,16 +80,28 @@ iex> Exyaml.loads("a: 1\na: 2")
 
 ### Tags
 
-The tags `!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!binary`, `!!seq` and
-`!!map` are supported:
+The tags `!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!binary`, `!!seq`, `!!map`,
+`!!set` and `!!omap` are supported:
 
 ```elixir
 iex> Exyaml.loads("!!str 123")
 "123"
 ```
 
-Other tags, such as `!!set`, `!!omap`, `!!timestamp` and custom tags, raise
-`Exyaml.ParseError`.
+`!!set` is loaded as a `MapSet`, and the ordered map `!!omap` as a list of tuples:
+
+```elixir
+iex> Exyaml.loads("!!set\n? 1\n? 2")
+MapSet.new([1, 2])
+
+iex> Exyaml.loads("!!omap\n- b: 1\n- a: 2")
+[{"b", 1}, {"a", 2}]
+```
+
+A set whose keys have values, and an ordered map with an entry that is not a mapping with
+one key, raise `Exyaml.ParseError`.
+
+Other tags, such as `!!timestamp` and custom tags, raise `Exyaml.ParseError`, too.
 
 ## From Elixir to YAML
 
@@ -110,7 +122,9 @@ The last column shows what you get when you load the output again.
 | `URI` | `https://example.com` | string |
 | list | sequence | same |
 | map | mapping | map, with atom keys as strings |
-| `MapSet`, keyword list | `!!set`, `!!omap` | **raises an error** |
+| `MapSet` | `!!set` | `MapSet` |
+| keyword list | `!!omap` | list of tuples with strings as keys |
+| list of tuples with strings as keys | `!!omap` | same |
 
 Dates with a year outside 0 to 9999 are loaded as strings.
 
@@ -122,18 +136,16 @@ iex> %{:a => 1, "a" => 2} |> Exyaml.dumps() |> Exyaml.loads() |> map_size()
 1
 ```
 
-Exyaml cannot load the output for sets and keyword lists. Convert them before dumping
-if you want to load them with Exyaml:
+The keys of a keyword list become strings, like the atom keys of a map. The order and
+duplicate keys are kept:
 
 ```elixir
-iex> Exyaml.dumps(%{"ids" => MapSet.to_list(MapSet.new([1, 2]))})
-"ids:\n  - 1\n  - 2\n"
-
-iex> Exyaml.dumps(%{"options" => Map.new(timeout: 5000)})
-"options:\n  timeout: 5000\n"
+iex> [timeout: 5000, retry: 3] |> Exyaml.dumps() |> Exyaml.loads()
+[{"timeout", 5000}, {"retry", 3}]
 ```
 
-`Map.new/1` does not keep the order or duplicate keys of a keyword list.
+Do not turn keys from untrusted YAML into atoms with `String.to_atom/1`, because atoms are
+never removed from memory. An empty keyword list is the same as an empty list.
 
 ### Values that are not supported
 

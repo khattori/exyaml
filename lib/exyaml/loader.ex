@@ -20,8 +20,14 @@ defmodule Exyaml.Loader do
   #
   def init(), do: Application.ensure_loaded(:yamerl)
 
-  # yamerlの全体の設定は変えずに、日時を認識するモジュールをパーサごとに指定する
-  @parser_options [detailed_constr: true, node_mods: [Exyaml.Timestamp]]
+  # yamerlの全体の設定は変えずに、日時やタグを認識するモジュールをパーサごとに指定する
+  @parser_options [
+    detailed_constr: true,
+    node_mods: [Exyaml.Timestamp, Exyaml.SetNode, Exyaml.OmapNode]
+  ]
+
+  # 未処理で残っている末尾の数文字を、yamerlに処理させるための改行
+  @flush "\n\n\n\n"
 
   #
   # 単一のYAMLドキュメントをロードする
@@ -96,8 +102,55 @@ defmodule Exyaml.Loader do
         parser_restart(parser, data)
 
       true ->
-        parser_next(parser, data, [])
+        parser |> close_pending_keys(data) |> parser_next(data, [])
     end
+  end
+
+  #
+  # 次の行の字下げが戻って閉じるマップの最後が、値のない「? 」のキーなら、値を補う
+  #
+  # yamerl 0.10.0は、このような行に「b: 」のようなキーがあると、ArgumentErrorになる
+  # セットの後にキーが続く場合に起きる。値を省かずに「:」だけの行があれば、正しく読める
+  # 読める入力の結果を変えないように、必ずArgumentErrorになる場合だけ補う
+  #
+  defp close_pending_keys(parser, data) do
+    with [_ | _] = indents <- pending_key_indents(parser, data),
+         true <- argument_error?(parser, data) do
+      Enum.reduce(indents, parser, &close_pending_key/2)
+    else
+      _ -> parser
+    end
+  end
+
+  # 値のない「? 」のキーで終わり、次の行で閉じるマップの、字下げの位置（内側から順に）
+  defp pending_key_indents(parser, data) do
+    for {:bcoll, :mapping, indent, key_index, _, _, value_index, _, _} <-
+          [get_parser_collection(parser) | get_parser_parents(parser)],
+        key_index > value_index,
+        indent > indent_of(data),
+        do: indent
+  end
+
+  # 行の最初の文字の位置（1から始まる）
+  defp indent_of(data), do: byte_size(data) - byte_size(String.trim_leading(data, " ")) + 1
+
+  # yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続けて試す
+  defp argument_error?(parser, data) do
+    :yamerl_constr.next_chunk(parser, data <> @flush, false)
+    false
+  rescue
+    ArgumentError -> true
+    _error -> false
+  catch
+    {:yamerl_exception, _errors} -> false
+  end
+
+  defp close_pending_key(indent, parser) do
+    line = String.duplicate(" ", indent - 1) <> ":\n" <> @flush
+    {[], parser} = parser_next(parser, line, [])
+    # 補った行の分だけ、エラーの位置がずれないようにする
+    [line: line_number, column: _col] = get_parser_pos(parser)
+    put_elem(parser, 9, line_number - 1 - String.length(@flush))
   end
 
   #
@@ -129,7 +182,7 @@ defmodule Exyaml.Loader do
   # 改行が続いてもエラーになる場合は、必ずエラーになる入力とみなす
   #
   defp unclosed_flow?(parser) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, "\n\n\n\n", false)
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, @flush, false)
     in_flow_collection?(parser)
   rescue
     FunctionClauseError -> true
@@ -198,8 +251,11 @@ defmodule Exyaml.Loader do
   # まだ処理していない入力（文字に変換する前と後）
   defp get_parser_raw_data(parser), do: elem(parser, 3)
   defp get_parser_chars(parser), do: elem(parser, 6)
+  # 解析中のコレクションと、それを囲むコレクション（内側から順に）
+  defp get_parser_collection(parser), do: elem(parser, 20)
+  defp get_parser_parents(parser), do: elem(parser, 19)
   # 解析中のコレクションが、フロー形式（「{」や「[」）かどうか
-  defp in_flow_collection?(parser), do: parser |> elem(20) |> elem(0) == :fcoll
+  defp in_flow_collection?(parser), do: parser |> get_parser_collection() |> elem(0) == :fcoll
   # defp get_parser_token(parser), do: elem(parser, 34)
   defp get_parser_pos(parser), do: [line: parser |> elem(9), column: parser |> elem(10)]
 
@@ -211,6 +267,13 @@ defmodule Exyaml.Loader do
   defp node_to_term({:yamerl_binary, :yamerl_node_binary, _tag, _pos, bin}), do: bin
 
   defp node_to_term({:exyaml_timestamp, Exyaml.Timestamp, _tag, _pos, value}), do: value
+
+  defp node_to_term({:exyaml_set, Exyaml.SetNode, _tag, _pos, keys}),
+    do: MapSet.new(keys, &node_to_term/1)
+
+  # 外部のYAMLからアトムを作らないように、キーは文字列のままにする
+  defp node_to_term({:exyaml_omap, Exyaml.OmapNode, _tag, _pos, pairs}),
+    do: Enum.map(pairs, fn {key, val} -> {node_to_term(key), node_to_term(val)} end)
 
   defp node_to_term({:yamerl_seq, :yamerl_node_seq, _tag, _pos, seq, _count}),
     do: Enum.map(seq, &node_to_term/1)
