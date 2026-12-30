@@ -306,8 +306,8 @@ defmodule Exyaml.FileWriterTest do
     end)
 
     error = assert_raise File.Error, fn -> Exyaml.dump(path, "new") end
-    message = "could not create a temporary file for #{inspect(path)}: permission denied"
-    assert Exception.message(error) == message
+    action = "create a temporary file in #{inspect(system_dir)} for"
+    assert Exception.message(error) == "could not #{action} #{inspect(path)}: permission denied"
     assert File.read!(path) == "old: data\n"
   end
 
@@ -327,7 +327,8 @@ defmodule Exyaml.FileWriterTest do
     args = ["-c", ~s(umask 0777; exec elixir "$@"), "sh" | code_paths] ++ ["-e", code, path]
     {output, 0} = System.cmd("sh", args, stderr_to_stdout: true)
 
-    assert output =~ "could not create a temporary file for #{inspect(path)}: permission denied"
+    action = "create a temporary file in #{inspect(dir)} for"
+    assert output =~ "could not #{action} #{inspect(path)}: permission denied"
     assert File.ls!(dir) == ["test.yml"]
   end
 

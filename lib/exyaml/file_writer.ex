@@ -6,9 +6,6 @@ defmodule Exyaml.FileWriter do
 
   import Bitwise
 
-  # 一時ファイルを用意できないときに、File.Errorで示す操作
-  @create_tmp "create a temporary file for"
-
   #
   # pathに書き出すためのデバイスをfunに渡す
   #
@@ -89,7 +86,12 @@ defmodule Exyaml.FileWriter do
       end)
 
     with {:error, reason} <- result,
-         do: raise(File.Error, reason: reason, action: @create_tmp, path: given_path)
+         do:
+           raise(File.Error,
+             reason: reason,
+             action: create_tmp_action(Path.dirname(tmp)),
+             path: given_path
+           )
   catch
     kind, reason ->
       File.rm(tmp)
@@ -236,11 +238,19 @@ defmodule Exyaml.FileWriter do
   end
 
   defp create_tmp_in_system_dir(reason) do
-    dir = System.tmp_dir()
+    case System.tmp_dir() do
+      nil ->
+        action = "create a temporary file (set TMPDIR to a writable directory) for"
+        {:error, action, reason}
 
-    with {:error, reason} <- if(dir, do: create_tmp_in(dir), else: {:error, reason}),
-         do: {:error, @create_tmp, reason}
+      dir ->
+        with {:error, reason} <- create_tmp_in(dir),
+             do: {:error, create_tmp_action(dir), reason}
+    end
   end
+
+  # 一時ファイルを用意できないときに、File.Errorで示す操作
+  defp create_tmp_action(dir), do: "create a temporary file in #{inspect(dir)} for"
 
   defp create_tmp_in(dir) do
     # 呼び出し元の乱数の状態を変えないように、独立した状態を使う
