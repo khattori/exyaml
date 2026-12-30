@@ -159,6 +159,94 @@ defmodule Exyaml.FileWriterTest do
     assert :rand.uniform() == expected
   end
 
+  describe "when the output cannot be copied over the file" do
+    # The copy is used here because the file has a symbolic link or a hard link
+    setup %{tmp_dir: dir} do
+      link = Path.join(dir, "link.yml")
+      File.ln_s!("test.yml", link)
+      {:ok, link: link}
+    end
+
+    @describetag skip: System.find_executable("prlimit") == nil and "needs prlimit (Linux)"
+
+    test "a larger output keeps the file", %{tmp_dir: dir, path: path, link: link} do
+      hard_link = Path.join(dir, "hard.yml")
+      File.ln!(path, hard_link)
+
+      for target <- [link, path, hard_link] do
+        assert dump_with_limit(target, 7000, 5000) =~ "{:error, :efbig}"
+        assert File.read!(path) == "old: data\n"
+        assert Enum.sort(File.ls!(dir)) == ["hard.yml", "link.yml", "test.yml"]
+      end
+    end
+
+    test "the output is left if the file is damaged", %{tmp_dir: dir, path: path, link: link} do
+      File.write!(path, String.duplicate("o", 9000))
+      message = dump_with_limit(link, 7000, 5000)
+
+      assert [tmp] = File.ls!(dir) -- ["link.yml", "test.yml"]
+      assert message =~ inspect(Path.join(dir, tmp))
+      assert message =~ inspect(link)
+      assert File.read!(Path.join(dir, tmp)) == "---\n#{String.duplicate("x", 7000)}\n"
+    end
+
+    test "the output is left if a write-only file is damaged", context do
+      %{tmp_dir: dir, path: path, link: link} = context
+      File.chmod!(path, 0o200)
+      message = dump_with_limit(link, 7000, 5000)
+
+      assert [tmp] = File.ls!(dir) -- ["link.yml", "test.yml"]
+      assert message =~ inspect(Path.join(dir, tmp))
+      assert File.read!(Path.join(dir, tmp)) == "---\n#{String.duplicate("x", 7000)}\n"
+    end
+
+    # A full disk is simulated by a limit on the size of files, which is set when all data
+    # has been written to the temporary file. It needs a separate Erlang VM that ignores the
+    # signal sent at the limit, because the signal would stop the VM.
+    defp dump_with_limit(path, size, limit) do
+      code = ~S"""
+      [path, size, limit] = System.argv()
+      data = String.duplicate("x", String.to_integer(size))
+
+      next = fn
+        [] -> {:halt, []}
+        data -> {data, []}
+      end
+
+      set_limit = fn _ ->
+        {_, 0} = System.cmd("prlimit", ["--pid", System.pid(), "--fsize=#{limit}:"])
+      end
+
+      try do
+        Exyaml.dump_all(path, Stream.resource(fn -> [data] end, next, set_limit))
+        IO.puts("no error")
+      rescue
+        error -> IO.puts(Exception.message(error))
+      end
+      """
+
+      code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+      args = code_paths ++ ["-e", code, path, to_string(size), to_string(limit)]
+      command = ~s(trap "" XFSZ; exec elixir "$@")
+      {output, 0} = System.cmd("sh", ["-c", command, "sh" | args], stderr_to_stdout: true)
+      output
+    end
+  end
+
+  test "copying over the file works for all sizes", %{tmp_dir: dir, path: path} do
+    link = Path.join(dir, "link.yml")
+    File.ln_s!("test.yml", link)
+    inode = File.stat!(path).inode
+
+    for old <- [0, 1, 99, 100, 101, 200_000], new <- [0, 1, 96, 97, 98, 200_000] do
+      File.write!(path, String.duplicate("o", old))
+      assert Exyaml.dump(link, String.duplicate("x", new)) == :ok
+      assert Exyaml.load(path) == String.duplicate("x", new)
+      assert File.stat!(path).size == byte_size(Exyaml.dumps(String.duplicate("x", new)))
+      assert File.stat!(path).inode == inode
+    end
+  end
+
   test "a device is written directly" do
     assert Exyaml.dump("/dev/null", "new") == :ok
     assert File.stat!("/dev/null").type == :device
