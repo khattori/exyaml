@@ -88,12 +88,6 @@ with `!!omap`. Exyaml raises `Exyaml.ParseError` for these tags.
 
 [Data types](data-types.md#from-elixir-to-yaml) shows how to convert them.
 
-### Nested values in keyword lists are broken
-
-If a value in a keyword list is a map, a set, another keyword list, a multi-line string
-or a long binary, the output is wrong. Use a map instead of the keyword list.
-([#36](https://github.com/khattori/exyaml/issues/36))
-
 ### Infinity and NaN become strings
 
 `.inf`, `-.inf` and `.nan` are loaded as `:"+inf"`, `:"-inf"` and `:nan`, but these

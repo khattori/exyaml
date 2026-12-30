@@ -12,6 +12,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
   temporary file for the output cannot be created, which raised a `MatchError` or a
   `RuntimeError` before.
   ([#46](https://github.com/khattori/exyaml/issues/46))
+- Values in keyword lists that start on the line after the key are indented by two more
+  spaces.
+  For lists, only the indentation changes. For other values, the old output was wrong.
+  ([#36](https://github.com/khattori/exyaml/issues/36))
 
 ### Fixed
 
@@ -20,6 +24,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#46](https://github.com/khattori/exyaml/issues/46))
 - `dump_all/2` reports an empty path before it processes the data.
   ([#46](https://github.com/khattori/exyaml/issues/46))
+- The output for a keyword list is valid if a value is a map, a set, another keyword
+  list, a multi-line string or a long binary, or if a key is a very long binary atom.
+  ([#36](https://github.com/khattori/exyaml/issues/36))
 
 ## 0.4.0 (2026-12-30)
 
