@@ -17,14 +17,28 @@ defmodule Exyaml.FileWriter do
       when access in [:write, :read_write] ->
         write_via_tmp(path, stat, fun)
 
+      # まだないファイルは、途中までの内容が残らないように、必ず名前の変更で作る
       {:error, :enoent} ->
-        write_via_tmp(path, nil, fun)
+        write_via_tmp(follow_links(path), nil, fun)
 
       # デバイスなどは置き換えられないため、直接書き出す
       # 書き込めないファイルやディレクトリの場合は、ここで開くときにエラーになる
       _ ->
         {:ok, _result} = File.open(path, [:write, :utf8], fun)
         :ok
+    end
+  end
+
+  defp follow_links(path) do
+    case File.read_link(path) do
+      {:ok, target} ->
+        # ディレクトリもリンクの場合があるため、「..」はここでは解決しない
+        if Path.type(target) == :absolute,
+          do: follow_links(target),
+          else: path |> Path.dirname() |> Path.join(target) |> follow_links()
+
+      {:error, _reason} ->
+        path
     end
   end
 
@@ -47,15 +61,26 @@ defmodule Exyaml.FileWriter do
     {:ok, _result} =
       File.open(tmp, [:write, :utf8], fn io ->
         # 内容をほかのユーザーに読まれないように、書き出す前に権限を合わせる
-        # 後でコピーできるように、所有者の読み取り権限は常に付ける
         # 権限を変更できないファイルシステムもあるため、失敗しても続ける
-        if stat, do: File.chmod(tmp, permissions(stat) ||| 0o400)
+        if stat, do: File.chmod(tmp, tmp_permissions(tmp, stat))
         fun.(io)
       end)
   catch
     kind, reason ->
       File.rm(tmp)
       :erlang.raise(kind, reason, __STACKTRACE__)
+  end
+
+  # 後でコピーできるように、所有者の読み取り権限は常に付ける
+  defp tmp_permissions(tmp, stat) do
+    case File.stat(tmp) do
+      {:ok, %File.Stat{uid: uid, gid: gid}} when uid == stat.uid and gid == stat.gid ->
+        permissions(stat) ||| 0o400
+
+      # 所有者やグループが違うと、同じ権限でも読める人が変わるため、所有者だけに限る
+      _ ->
+        0o600
+    end
   end
 
   #
@@ -69,31 +94,37 @@ defmodule Exyaml.FileWriter do
       else: copy(tmp, path, stat)
   end
 
-  # 読み取れないファイルは、空にせずに開く方法がないため、領域を先に確保できない
-  defp copy(tmp, path, %File.Stat{access: :write}) do
-    case File.copy(tmp, path) do
-      {:ok, _bytes} -> :ok
-      {:error, reason} -> {:damaged, reason}
-    end
-  end
-
-  defp copy(tmp, path, _stat) do
+  defp copy(tmp, path, stat) do
     with {:ok, source} <- :file.open(tmp, [:read, :raw, :binary]) do
-      result = copy_from(source, path)
+      result = copy_from(source, path, stat)
       :file.close(source)
       result
     end
   end
 
-  defp copy_from(source, path) do
-    with {:ok, target} <- :file.open(path, [:read, :write, :raw, :binary]) do
-      result = overwrite(source, target)
+  # 読み取れないファイルは、空にせずに開く方法がないため、領域を先に確保できない
+  defp copy_from(source, path, %File.Stat{access: :write}),
+    do: copy_from(source, path, [:write], &fill/2)
+
+  defp copy_from(source, path, _stat),
+    do: copy_from(source, path, [:read, :write], &overwrite/2)
+
+  defp copy_from(source, path, modes, fun) do
+    with {:ok, target} <- :file.open(path, modes ++ [:raw, :binary]) do
+      result = fun.(source, target)
 
       # 書き込みの失敗が、閉じるときに分かるファイルシステムもある
       case {result, :file.close(target)} do
         {:ok, {:error, reason}} -> {:damaged, reason}
         {result, _} -> result
       end
+    end
+  end
+
+  defp fill(source, target) do
+    case :file.copy(source, target) do
+      {:ok, _bytes} -> :ok
+      {:error, reason} -> {:damaged, reason}
     end
   end
 

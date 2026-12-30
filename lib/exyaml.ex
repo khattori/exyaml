@@ -155,7 +155,8 @@ defmodule Exyaml do
   over the file. The space for it is reserved first, so the file normally keeps its
   content when the disk is full. If the copy still fails after the old content has
   been changed, `File.CopyError` is raised, and the finished output is left in the
-  temporary file that the message names.
+  temporary file that the message names. While the output is being copied, other
+  processes can see a mix of the old and the new content.
   """
   def dump(device_or_path \\ :stdio, data)
   def dump(path, data) when is_binary(path), do: file_out_wrap(path, :dump, data)
@@ -172,7 +173,8 @@ defmodule Exyaml do
   over the file. The space for it is reserved first, so the file normally keeps its
   content when the disk is full. If the copy still fails after the old content has
   been changed, `File.CopyError` is raised, and the finished output is left in the
-  temporary file that the message names.
+  temporary file that the message names. While the output is being copied, other
+  processes can see a mix of the old and the new content.
   """
   def dump_all(device_or_path \\ :stdio, data)
 

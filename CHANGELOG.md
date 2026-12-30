@@ -52,6 +52,12 @@ This file lists the changes that matter to users of Exyaml. While the version is
   for overwriting. In these cases, the output is left in a temporary file, which the
   error names.
   ([#23](https://github.com/khattori/exyaml/issues/23))
+- If the path is a symbolic link to a file that does not exist yet, a failure no longer
+  leaves an incomplete file.
+  ([#23](https://github.com/khattori/exyaml/issues/23))
+- The temporary file is readable only by its owner if the owner or group of the
+  existing file cannot be kept.
+  ([#23](https://github.com/khattori/exyaml/issues/23))
 - Time zones and fractional seconds are no longer lost, and text that merely contains
   a date or time is loaded as a string.
   ([#17](https://github.com/khattori/exyaml/issues/17))

@@ -100,6 +100,21 @@ defmodule Exyaml.FileWriterTest do
     assert File.read!(Path.join(dir, "new.yml")) == "new\n"
   end
 
+  test "a missing file behind a link is written in its own directory", %{tmp_dir: dir} do
+    # so that it can be renamed, and a failure cannot leave an incomplete file
+    File.mkdir_p!(Path.join(dir, "real/sub"))
+    File.ln_s!("real/sub", Path.join(dir, "sub"))
+    File.ln_s!("../new.yml", Path.join(dir, "real/sub/second.yml"))
+    link = Path.join(dir, "link.yml")
+    File.ln_s!("sub/second.yml", link)
+
+    names = Stream.map([1], fn _ -> File.ls!(Path.join(dir, "real")) -- ["sub"] end)
+    assert Exyaml.dump_all(link, names) == :ok
+    assert [".exyaml-" <> _] = Exyaml.load(link)
+    assert File.read_link!(link) == "sub/second.yml"
+    assert Enum.sort(File.ls!(Path.join(dir, "real"))) == ["new.yml", "sub"]
+  end
+
   test "hard links keep sharing the content", %{tmp_dir: dir, path: path} do
     other = Path.join(dir, "other.yml")
     File.ln!(path, other)
@@ -143,6 +158,39 @@ defmodule Exyaml.FileWriterTest do
       File.chmod!(path, 0o600)
       assert File.read!(path) == "new\n"
     end
+  end
+
+  test "a write-only file that cannot be opened is not damaged", %{tmp_dir: dir, path: path} do
+    File.chmod!(path, 0o200)
+    stream = Stream.map([1], fn _ -> File.chmod!(path, 0o000) end)
+
+    assert catch_error(Exyaml.dump_all(path, stream)) == {:badmatch, {:error, :eacces}}
+    assert File.ls!(dir) == ["test.yml"]
+    File.chmod!(path, 0o600)
+    assert File.read!(path) == "old: data\n"
+  end
+
+  # The groups of the user other than the one that new files get
+  {groups, 0} = System.cmd("id", ["-G"])
+  {main_group, 0} = System.cmd("id", ["-g"])
+  @other_group List.first(String.split(groups) -- String.split(main_group))
+
+  @tag skip: @other_group == nil and "needs a user with a second group"
+  test "the output is private if the group cannot be kept", %{tmp_dir: dir, path: path} do
+    group = String.to_integer(@other_group)
+    File.chgrp!(path, group)
+    File.chmod!(path, 0o640)
+
+    modes =
+      Stream.map([1], fn _ ->
+        for ".exyaml-" <> _ = name <- File.ls!(dir),
+            do: File.stat!(Path.join(dir, name)).mode &&& 0o777
+      end)
+
+    assert Exyaml.dump_all(path, modes) == :ok
+    assert Exyaml.load(path) == [0o600]
+    stat = File.stat!(path)
+    assert {stat.gid, stat.mode &&& 0o777} == {group, 0o640}
   end
 
   test "a missing directory is reported before any data is processed", %{tmp_dir: dir} do
