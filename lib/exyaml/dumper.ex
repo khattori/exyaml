@@ -132,12 +132,9 @@ defmodule Exyaml.Dumper do
   end
 
   #
-  # キーワードリストか、それを読み込んだときの、キーが文字列のリストかどうか
+  # キーワードリストや、!!omapを読み込んだ結果のような、キーと値の組だけのリストかどうか
   #
-  defp ordered_map?([{key, _val} | _rest] = list) when is_binary(key),
-    do: Enum.all?(list, &match?({key, _val} when is_binary(key), &1))
-
-  defp ordered_map?(list), do: Keyword.keyword?(list)
+  defp ordered_map?(list), do: Enum.all?(list, &match?({_key, _val}, &1))
 
   #
   # 英字で始まり、英数字と「_」だけからなる、quoteが不要な文字列かどうか

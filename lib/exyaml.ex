@@ -189,9 +189,9 @@ defmodule Exyaml do
   - lists, including keyword lists
   - `MapSet` structs and maps
 
-  Keyword lists are dumped as an ordered map (`!!omap`), and so are lists that contain
-  only tuples of a string and a value, such as `[{"a", 1}]`. Ordered maps are loaded
-  with strings as keys.
+  Keyword lists are dumped as an ordered map (`!!omap`), and so are other lists that
+  contain only two-element tuples, such as `[{"a", 1}]`. When an ordered map is loaded,
+  atoms used as keys become strings, as in maps.
 
   Other values, such as tuples, ranges, functions and other structs, are not
   supported. Most of them raise an error, but some enumerable structs, such as empty

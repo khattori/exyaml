@@ -21,8 +21,12 @@ defmodule Exyaml.Loader do
   def init(), do: Application.ensure_loaded(:yamerl)
 
   # yamerlの全体の設定は変えずに、日時やタグを認識するモジュールをパーサごとに指定する
+  #
+  # 重複したキーを残すのは、!!setと!!omapで、値が失われる前にエラーにするため
+  # ふつうのマップでは、今までどおり最後の値を使う
   @parser_options [
     detailed_constr: true,
+    keep_duplicate_keys: true,
     node_mods: [Exyaml.Timestamp, Exyaml.SetNode, Exyaml.OmapNode]
   ]
 

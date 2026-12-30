@@ -27,7 +27,8 @@ defmodule Exyaml.CollectionTest do
             MapSet.new([1, 1.0, "1", true, nil, "a: b", "x\ny", ~D[2020-07-24]]),
             MapSet.new([[1, [2]], %{"a" => %{"b" => 1}}, [], %{}]),
             MapSet.new([MapSet.new([1]), MapSet.new()]),
-            MapSet.new([%{"a" => 1, String.duplicate("k", 1100) => [2]}, 3])
+            MapSet.new([%{"a" => 1, String.duplicate("k", 1100) => [2]}, 3]),
+            MapSet.new([%{String.duplicate("k", 1100) => [2], "z" => 1}, 3])
           ],
           data <- [set, [set, 1], %{"k" => set}, %{set => 1}, %{[set] => set}, [[[set]]]] do
         assert round_trip(data) == data
@@ -38,6 +39,9 @@ defmodule Exyaml.CollectionTest do
       for {yaml, message} <- [
             {"!!set\na: 1\nb: 2\n", "Invalid set, the key has a value: line 2, col 4"},
             {"!!set {a, b: []}", "Invalid set, the key has a value: line 1, col 14"},
+            # the value must not be lost if the key is repeated
+            {"!!set {a: 1, a}", "Invalid set, the key has a value: line 1, col 11"},
+            {"!!set\na: 1\na:\n", "Invalid set, the key has a value: line 2, col 4"},
             {"!!set [a]", "Invalid set: line 1, col 7"},
             {"!!set []", "Invalid set: line 1, col 7"},
             {"a: !!set b", "Invalid set: line 1, col 10"},
@@ -60,13 +64,15 @@ defmodule Exyaml.CollectionTest do
       assert round_trip(a: 1, b: [c: %{d: 2}]) == [{"a", 1}, {"b", [{"c", %{"d" => 2}}]}]
     end
 
-    test "with string keys are loaded back unchanged" do
+    test "with keys of other types than atoms are loaded back unchanged" do
       assert Exyaml.dumps([{"b", 1}, {"a", "x"}]) == "!!omap\n- b: 1\n- a: x\n"
       assert Exyaml.dumps(%{[{"a", 1}] => 2}) == ~s(!!omap [{"a": 1}]: 2\n)
 
       for list <- [
             [{"a", nil}],
             [{"b", 1}, {"a", 2}, {"b", 3}],
+            [{"a", 1}, {nil, 2}, {true, 3}],
+            [{~D[2020-07-24], "x"}, {1, 2}, {[1], %{}}, {%{"a" => 1}, []}, {MapSet.new([1]), 1}],
             [{"", ""}, {"a: b", "x\ny"}, {"x\ny", %{"c" => [1]}}, {<<255>>, [{"d", []}]}],
             [{String.duplicate("k", 1100), %{"a" => 1}}, {"b", MapSet.new([1])}]
           ],
@@ -82,11 +88,21 @@ defmodule Exyaml.CollectionTest do
       end
     end
 
+    test "are only written for lists of pairs" do
+      assert Exyaml.dumps([{"a", 1}, {:b, 2}, {3, 4}]) == "!!omap\n- a: 1\n- b: 2\n- 3: 4\n"
+
+      for list <- [[{"a", 1}, 2], [2, {"a", 1}], [{1, 2, 3}], [{1}]] do
+        assert_raise FunctionClauseError, fn -> Exyaml.dumps(list) end
+      end
+    end
+
     test "with invalid entries raise a ParseError" do
       entry = "Invalid ordered map, an entry must be a mapping with one key"
 
       for {yaml, message} <- [
             {"!!omap\n- a: 1\n- b: 2\n  c: 3\n", entry <> ": line 3, col 3"},
+            {"!!omap\n- a: 1\n  a: 2\n", entry <> ": line 2, col 3"},
+            {"!!omap [{a: 1, a: 1}]", entry <> ": line 1, col 9"},
             {"!!omap [a: 1, b]", entry <> ": line 1, col 15"},
             {"!!omap\n- a: 1\n- {}\n", entry <> ": line 3, col 3"},
             {"!!omap [!!set {a}]", entry <> ": line 1, col 15"},

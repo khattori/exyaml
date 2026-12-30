@@ -123,8 +123,8 @@ The last column shows what you get when you load the output again.
 | list | sequence | same |
 | map | mapping | map, with atom keys as strings |
 | `MapSet` | `!!set` | `MapSet` |
-| keyword list | `!!omap` | list of tuples with strings as keys |
-| list of tuples with strings as keys | `!!omap` | same |
+| keyword list | `!!omap` | list of tuples, with atom keys as strings |
+| other list of two-element tuples | `!!omap` | same, with atom keys as strings |
 
 Dates with a year outside 0 to 9999 are loaded as strings.
 
@@ -149,7 +149,7 @@ never removed from memory. An empty keyword list is the same as an empty list.
 
 ### Values that are not supported
 
-Tuples, ranges, functions and most structs are not supported. Most of them raise an
+Tuples outside such lists, ranges, functions and most structs are not supported. Most of them raise an
 error, but
 [some ranges and streams](limitations.md#some-ranges-and-streams-do-not-raise-an-error)
 are dumped as something else. Convert them to a

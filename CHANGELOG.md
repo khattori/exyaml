@@ -24,10 +24,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 - The tags `!!set` and `!!omap` can be loaded, so the output for `MapSet` structs and
   keyword lists can be loaded again. `!!set` becomes a `MapSet`, and `!!omap` a list of
-  tuples with strings as keys, such as `[{"a", 1}]`.
+  tuples, such as `[{"a", 1}]`. Atoms used as keys become strings, as in maps.
   ([#14](https://github.com/khattori/exyaml/issues/14))
-- Lists that contain only tuples of a string and a value, such as `[{"a", 1}]`, can be
-  dumped. The output is the same as for the keyword list `[a: 1]`.
+- Other lists that contain only two-element tuples, such as `[{"a", 1}]`, can be dumped,
+  too. The output for this list is the same as for the keyword list `[a: 1]`.
   ([#14](https://github.com/khattori/exyaml/issues/14))
 
 ### Fixed
