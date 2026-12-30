@@ -12,7 +12,7 @@ defmodule Exyaml do
   @typedoc """
   A value loaded from YAML.
 
-  The atoms stand for `.inf`, `-.inf` and `.nan`.
+  `:"+inf"`, `:"-inf"` and `:nan` stand for the YAML values `.inf`, `-.inf` and `.nan`.
   """
   @type value ::
           nil
@@ -174,6 +174,22 @@ defmodule Exyaml do
   @doc ~S"""
   Dump data into device or file.
 
+  ## Supported values
+
+  The following values can be dumped, also inside lists, sets and maps:
+
+  - `nil`, booleans and other atoms
+  - integers and floats
+  - strings and other binaries
+  - `Date`, `Time`, `NaiveDateTime`, `DateTime` and `URI` structs
+  - lists, including keyword lists
+  - `MapSet` structs and maps
+
+  Other values, such as tuples, ranges, functions and other structs, are not
+  supported and normally raise an error.
+
+  ## Files
+
   When a path is given, the file is written in UTF-8. If dumping fails, an
   existing file keeps its content.
 
@@ -196,6 +212,8 @@ defmodule Exyaml do
 
   @doc ~S"""
   Dump enumerable data into device or file as multiple documents.
+
+  Each element can be any value that `dump/2` supports.
 
   When a path is given, the file is written in UTF-8. If dumping fails, an
   existing file keeps its content.
@@ -222,6 +240,8 @@ defmodule Exyaml do
 
   @doc ~S"""
   Dump data into YAML formatted string.
+
+  See `dump/2` for the supported values.
 
   ## Examples
 
@@ -282,6 +302,8 @@ defmodule Exyaml do
 
   @doc ~S"""
   Dump enumerable data into YAML formatted string as multiple documents.
+
+  Each element can be any value that `dump/2` supports.
 
   ## Examples
 
