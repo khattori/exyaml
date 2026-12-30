@@ -138,6 +138,57 @@ defmodule Exyaml.CollectionTest do
     end
   end
 
+  describe "a block mapping that starts with ? directly after ?" do
+    @nested ~s(Unsupported or wrongly indented "? " after another "? ")
+
+    test "raises a ParseError" do
+      for {yaml, position} <- [
+            {"? ? a\n  : 1\n", "line 1, col 3"},
+            {"? ? 1\n", "line 1, col 3"},
+            {"? ? 1", "line 1, col 3"},
+            {"? ? 1\nb: 2\n", "line 1, col 3"},
+            {"? ? a\n  : 1\n: 2\n", "line 1, col 3"},
+            {"? ?\n", "line 1, col 3"},
+            {"? ?", "line 1, col 3"},
+            {"? ? ? a\n", "line 1, col 3"},
+            {"?\n  ? a\n", "line 2, col 3"},
+            {"? # comment\n  ? a\n", "line 2, col 3"},
+            {"? &x\n  ? a\n", "line 2, col 3"},
+            {"? a\n? ? b\n", "line 2, col 3"},
+            {"a: 1\n? ? b\n", "line 2, col 3"},
+            {"k:\n  - ? ? a\n", "line 2, col 7"},
+            {"x\n---\n? ? a\n", "line 3, col 3"},
+            # invalid YAML, the second key is indented too much
+            {"? [a]\n  ? b\n", "line 2, col 3"},
+            {"? 'x'\n  ? b\n", "line 2, col 3"},
+            {"? {a: 1}\n  ? b\n", "line 2, col 3"}
+          ] do
+        error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all(yaml) end
+        assert {yaml, Exception.message(error)} == {yaml, "#{@nested}: #{position}"}
+      end
+    end
+
+    test "is supported in other places" do
+      for {yaml, loaded} <- [
+            {"? {? a : 1}\n", %{%{"a" => 1} => nil}},
+            {"? [? a : 1]\n: 2\n", %{[%{"a" => 1}] => 2}},
+            {"? - ? a\n", %{[%{"a" => nil}] => nil}},
+            {"? a: 1\n: 2\n", %{%{"a" => 1} => 2}},
+            {"? a: 1\n  ? b\n: 2\n", %{%{"a" => 1, "b" => nil} => 2}},
+            {"? a\n? b\n", %{"a" => nil, "b" => nil}},
+            {"?\n? b\n", %{nil => nil, "b" => nil}},
+            {"? a\n: ? b\n", %{"a" => %{"b" => nil}}},
+            {"? a\n:\n  ? b\n  : 1\n", %{"a" => %{"b" => 1}}},
+            {"a:\n  ? b\n", %{"a" => %{"b" => nil}}},
+            {"- ? a\n  ? b\n- ? c\n", [%{"a" => nil, "b" => nil}, %{"c" => nil}]},
+            {"? |\n  ? a\n", %{"? a\n" => nil}},
+            {"? '? a'\n", %{"? a" => nil}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+  end
+
   test "an unfinished set or ordered map raises a ParseError" do
     for yaml <- ["!!set {a:", "!!omap [a:", "!!omap [{a: 1, b: 2}, c:", "!!omap [a, {b:"] do
       # the parser must not run forever
