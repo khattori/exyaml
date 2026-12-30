@@ -149,7 +149,8 @@ defmodule Exyaml.FileWriterTest do
 
   test "a read-only file is not replaced", %{path: path} do
     File.chmod!(path, 0o444)
-    assert catch_error(Exyaml.dump(path, "new")) == {:badmatch, {:error, :eacces}}
+    error = assert_raise File.Error, fn -> Exyaml.dump(path, "new") end
+    assert %File.Error{action: "open", path: ^path, reason: :eacces} = error
     assert File.read!(path) == "old: data\n"
   end
 
@@ -171,7 +172,8 @@ defmodule Exyaml.FileWriterTest do
     File.chmod!(path, 0o200)
     stream = Stream.map([1], fn _ -> File.chmod!(path, 0o000) end)
 
-    assert catch_error(Exyaml.dump_all(path, stream)) == {:badmatch, {:error, :eacces}}
+    error = assert_raise File.Error, fn -> Exyaml.dump_all(path, stream) end
+    assert %File.Error{action: "write to", path: ^path, reason: :eacces} = error
     assert File.ls!(dir) == ["test.yml"]
     File.chmod!(path, 0o600)
     assert File.read!(path) == "old: data\n"
@@ -251,8 +253,30 @@ defmodule Exyaml.FileWriterTest do
 
   test "a missing directory is reported before any data is processed", %{tmp_dir: dir} do
     stream = Stream.map([1], fn _ -> flunk("the stream was read") end)
-    error = catch_error(Exyaml.dump_all(Path.join(dir, "missing/test.yml"), stream))
-    assert error == {:badmatch, {:error, :enoent}}
+    path = Path.join(dir, "missing/test.yml")
+    link = Path.join(dir, "link.yml")
+    File.ln_s!(path, link)
+
+    # the error names the path that was given, not the target of the link
+    for path <- [path, link] do
+      error = assert_raise File.Error, fn -> Exyaml.dump_all(path, stream) end
+      assert %File.Error{action: "open", path: ^path, reason: :enoent} = error
+      assert Exception.message(error) =~ path
+    end
+  end
+
+  test "a path that cannot be a file raises a File.Error", %{tmp_dir: dir} do
+    sub = Path.join(dir, "sub")
+    File.mkdir!(sub)
+    File.chmod!(sub, 0o555)
+    on_exit(fn -> File.chmod!(sub, 0o755) end)
+    new = Path.join(sub, "new.yml")
+
+    for {path, reason} <- [{dir, :eisdir}, {new, :eacces}],
+        dump <- [&Exyaml.dump/2, &Exyaml.dump_all/2] do
+      error = assert_raise File.Error, fn -> dump.(path, ["new"]) end
+      assert %File.Error{action: "open", path: ^path, reason: ^reason} = error
+    end
   end
 
   test "the random numbers of the caller are not affected", %{path: path} do
@@ -278,7 +302,8 @@ defmodule Exyaml.FileWriterTest do
       File.ln!(path, hard_link)
 
       for target <- [link, path, hard_link] do
-        assert dump_with_limit(target, 7000, 5000) =~ "{:error, :efbig}"
+        message = "could not write to #{inspect(target)}: file too large"
+        assert dump_with_limit(target, 7000, 5000) =~ message
         assert File.read!(path) == "old: data\n"
         assert Enum.sort(File.ls!(dir)) == ["hard.yml", "link.yml", "test.yml"]
       end

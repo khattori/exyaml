@@ -15,16 +15,16 @@ defmodule Exyaml.FileWriter do
     case File.stat(path) do
       {:ok, %File.Stat{type: :regular, access: access} = stat}
       when access in [:write, :read_write] ->
-        write_via_tmp(path, stat, fun)
+        write_via_tmp(path, path, stat, fun)
 
       # まだないファイルは、途中までの内容が残らないように、必ず名前の変更で作る
       {:error, :enoent} ->
-        write_via_tmp(follow_links(path), nil, fun)
+        write_via_tmp(follow_links(path), path, nil, fun)
 
       # デバイスなどは置き換えられないため、直接書き出す
       # 書き込めないファイルやディレクトリの場合は、ここで開くときにエラーになる
       _ ->
-        {:ok, _result} = File.open(path, [:write, :utf8], fun)
+        File.open!(path, [:write, :utf8], fun)
         :ok
     end
   end
@@ -45,8 +45,14 @@ defmodule Exyaml.FileWriter do
     end
   end
 
-  defp write_via_tmp(path, stat, fun) do
-    {:ok, tmp} = create_tmp(path)
+  # given_pathは、呼び出し元が渡したパス。リンクをたどる前のもので、エラーで示すために使う
+  defp write_via_tmp(path, given_path, stat, fun) do
+    tmp =
+      case create_tmp(path) do
+        {:ok, tmp} -> tmp
+        {:error, reason} -> raise File.Error, reason: reason, action: "open", path: given_path
+      end
+
     write_tmp(tmp, stat, fun)
 
     case replace(tmp, path, stat) do
@@ -54,9 +60,13 @@ defmodule Exyaml.FileWriter do
         # 元の内容が失われたので、一時ファイルを残して場所を伝える
         raise File.CopyError, reason: reason, source: tmp, destination: path, action: "copy"
 
-      result ->
+      {:error, reason} ->
         File.rm(tmp)
-        :ok = result
+        raise File.Error, reason: reason, action: "write to", path: given_path
+
+      :ok ->
+        File.rm(tmp)
+        :ok
     end
   end
 

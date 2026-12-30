@@ -3,6 +3,20 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Incompatible changes
+
+- If a file cannot be opened, or the finished output cannot replace it, `dump/2` and
+  `dump_all/2` raise `File.Error` instead of `MatchError`.
+  ([#46](https://github.com/khattori/exyaml/issues/46))
+
+### Fixed
+
+- The error for a file that cannot be opened for dumping, for example because the
+  directory does not exist, now tells which file it is.
+  ([#46](https://github.com/khattori/exyaml/issues/46))
+
 ## 0.4.0 (2026-12-30)
 
 ### Incompatible changes
