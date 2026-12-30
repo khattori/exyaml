@@ -93,7 +93,7 @@ iex> Exyaml.loads("- 1\nfoo: bar")
 To handle errors as values, wrap the call:
 
 ```elixir
-def parse(text) do
+def parse(text) when is_binary(text) do
   {:ok, Exyaml.loads(text)}
 rescue
   error in [
