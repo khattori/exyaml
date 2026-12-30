@@ -9,6 +9,26 @@ defmodule Exyaml do
 
   @version Mix.Project.config()[:version]
 
+  @typedoc """
+  A value loaded from YAML.
+
+  The atoms stand for `.inf`, `-.inf` and `.nan`.
+  """
+  @type value ::
+          nil
+          | boolean()
+          | number()
+          | :"+inf"
+          | :"-inf"
+          | :nan
+          | binary()
+          | Date.t()
+          | Time.t()
+          | NaiveDateTime.t()
+          | DateTime.t()
+          | [value()]
+          | %{optional(value()) => value()}
+
   @doc """
   Get version.
 
@@ -18,6 +38,7 @@ defmodule Exyaml do
       "#{@version}"
 
   """
+  @spec version() :: String.t()
   def version(), do: @version
 
   @doc ~S"""
@@ -53,6 +74,8 @@ defmodule Exyaml do
   or time that does not exist, such as `2020-02-30`, or whose year in UTC does not
   have four digits is loaded as a string.
   """
+  @spec load() :: value()
+  @spec load(IO.device() | String.t()) :: value()
   def load(device_or_path \\ :stdio)
   def load(:stdio), do: Loader.load(:stdio, {:file, "<stdin>"})
   def load(path) when is_binary(path), do: file_in_wrap(path, :load)
@@ -63,6 +86,8 @@ defmodule Exyaml do
 
   Files must be encoded in UTF-8, as described in `load/1`.
   """
+  @spec load_all() :: Enumerable.t(value())
+  @spec load_all(IO.device() | String.t()) :: Enumerable.t(value())
   def load_all(dervice_or_path \\ :stdio)
   def load_all(:stdio), do: Loader.load_all(:stdio, {:file, "<stdin>"})
   def load_all(path) when is_binary(path), do: file_in_wrap(path, :load_all)
@@ -128,6 +153,7 @@ defmodule Exyaml do
       ** (Exyaml.ParseError) Invalid character found: line 1
 
   """
+  @spec loads(String.t()) :: value()
   def loads(text) when is_binary(text), do: string_in_wrap(:load, text)
 
   @doc ~S"""
@@ -142,6 +168,7 @@ defmodule Exyaml do
       ["test"]
 
   """
+  @spec loads_all(String.t()) :: Enumerable.t(value())
   def loads_all(text) when is_binary(text), do: string_in_wrap(:load_all, text)
 
   @doc ~S"""
@@ -161,6 +188,8 @@ defmodule Exyaml do
   temporary file that the message names. While the output is being copied, other
   processes can see a mix of the old and the new content.
   """
+  @spec dump(term()) :: :ok
+  @spec dump(IO.device() | String.t(), term()) :: :ok
   def dump(device_or_path \\ :stdio, data)
   def dump(path, data) when is_binary(path), do: file_out_wrap(path, :dump, data)
   def dump(device, data), do: Dumper.dump(device, data)
@@ -182,6 +211,8 @@ defmodule Exyaml do
   temporary file that the message names. While the output is being copied, other
   processes can see a mix of the old and the new content.
   """
+  @spec dump_all(Enumerable.t()) :: :ok
+  @spec dump_all(IO.device() | String.t(), Enumerable.t()) :: :ok
   def dump_all(device_or_path \\ :stdio, data)
 
   def dump_all(path, enumerable) when is_binary(path),
@@ -246,6 +277,7 @@ defmodule Exyaml do
       "!!binary |\n  dGVzdCBtZXNzYWdlAQIDBAV0ZXN0IG1lc3NhZ2UBAgMEBXRlc3QgbWVzc2FnZQECAwQFdGVzdCBt\n  ZXNzYWdlAQIDBAV0ZXN0IG1lc3NhZ2UBAgMEBXRlc3QgbWVzc2FnZQECAwQFdGVzdCBtZXNzYWdl\n  AQIDBAV0ZXN0IG1lc3NhZ2UBAgMEBXRlc3QgbWVzc2FnZQECAwQFdGVzdCBtZXNzYWdlAQIDBAU=\n"
 
   """
+  @spec dumps(term()) :: String.t()
   def dumps(data), do: string_out_wrap(:dump, data)
 
   @doc ~S"""
@@ -259,6 +291,7 @@ defmodule Exyaml do
       iex> Exyaml.dumps_all(["hello"])
       "---\nhello\n"
   """
+  @spec dumps_all(Enumerable.t()) :: String.t()
   def dumps_all(enumerable), do: string_out_wrap(:dump_all, enumerable)
 
   defp file_in_wrap(path, fun_name) do
