@@ -14,7 +14,7 @@
 | `2020-07-24 12:34:56` | `NaiveDateTime` |
 | `2020-07-24T12:34:56Z` | `DateTime` in UTC |
 | `!!binary AQI=` | binary |
-| other text, with [a few exceptions](limitations.md#some-text-is-loaded-as-the-number-0), and any quoted text | string |
+| other text, and any quoted text | string |
 | sequence | list |
 | mapping | map |
 

@@ -3,6 +3,19 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Incompatible changes
+
+- Unquoted `+`, `0x` and `0o`, also with a sign as in `-0x`, are loaded as strings instead
+  of 0. So is `-` inside `{}` or `[]`, as in `{phone: -}`, or as a key, as in `-: 1`. With
+  the tag `!!int`, such text and empty text raise `Exyaml.ParseError`.
+  ([#41](https://github.com/khattori/exyaml/issues/41))
+- If the input ends with `-` as an entry of a sequence, the result no longer depends on a
+  line break after it. For example, `"- a\n-"` is loaded as `["a", nil]` instead of raising
+  an error, `"-"` as `[nil]` instead of 0, and `"a: -"` raises `Exyaml.ParseError`.
+  ([#41](https://github.com/khattori/exyaml/issues/41))
+
 ## 0.5.0 (2026-12-30)
 
 ### Incompatible changes
