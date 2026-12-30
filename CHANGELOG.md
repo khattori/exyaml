@@ -24,7 +24,7 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `Exyaml.ParseError`.
   ([#40](https://github.com/khattori/exyaml/issues/40))
 - The number of values that aliases can copy is limited. `Exyaml.ParseError` is raised
-  beyond 1,000,000 values plus one for each byte of the input. See
+  beyond 1,000,000 values plus one for each byte read so far. See
   [Known limitations](guides/limitations.md#aliases-can-copy-a-limited-number-of-values).
 
 ### Fixed
