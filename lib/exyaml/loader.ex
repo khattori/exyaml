@@ -50,7 +50,7 @@ defmodule Exyaml.Loader do
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{])?)/
 
-  @nested_key_message ~s(A block mapping that starts with "? " is not supported directly after "? ")
+  @nested_key_message ~s(Unsupported or wrongly indented "? " after another "? ")
 
   # エイリアスで複製できる値の数。すべてのドキュメントの合計で、1バイト読むごとに1つ増やす
   #
@@ -185,6 +185,7 @@ defmodule Exyaml.Loader do
   #
   # yamerl 0.10.0は、内側の「? 」の前に値の印を補い、内側のマップを、キーではなく値として扱う
   # 補った印は、内側のマップの始まりと同じ位置になる。本物の「:」なら、同じ位置にはならない
+  # 「? [a]」の次の行の「? 」を深く字下げした場合のように、不正なYAMLが当てはまることもある
   #
   defp nested_key?({:yamerl_collection_start, line, col, _tag, :block, :mapping}, {line, col}),
     do: true

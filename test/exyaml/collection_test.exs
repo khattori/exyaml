@@ -139,7 +139,7 @@ defmodule Exyaml.CollectionTest do
   end
 
   describe "a block mapping that starts with ? directly after ?" do
-    @nested ~s(A block mapping that starts with "? " is not supported directly after "? ")
+    @nested ~s(Unsupported or wrongly indented "? " after another "? ")
 
     test "raises a ParseError" do
       for {yaml, position} <- [
@@ -157,7 +157,11 @@ defmodule Exyaml.CollectionTest do
             {"? a\n? ? b\n", "line 2, col 3"},
             {"a: 1\n? ? b\n", "line 2, col 3"},
             {"k:\n  - ? ? a\n", "line 2, col 7"},
-            {"x\n---\n? ? a\n", "line 3, col 3"}
+            {"x\n---\n? ? a\n", "line 3, col 3"},
+            # invalid YAML, the second key is indented too much
+            {"? [a]\n  ? b\n", "line 2, col 3"},
+            {"? 'x'\n  ? b\n", "line 2, col 3"},
+            {"? {a: 1}\n  ? b\n", "line 2, col 3"}
           ] do
         error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all(yaml) end
         assert {yaml, Exception.message(error)} == {yaml, "#{@nested}: #{position}"}

@@ -42,7 +42,8 @@ a set like in the last item.
   mapping, such as `"? a\nb: 1"`, `Exyaml.ParseError` is raised. Add a line with `:` after
   the first key. ([#57](https://github.com/khattori/exyaml/issues/57))
 - A block style `!!set` directly after `? `, such as `"? !!set\n  ? a"`, raises
-  `Exyaml.ParseError`. Write it in flow style, such as `? !!set {a}`.
+  `Exyaml.ParseError`, and so does a `!!map` whose first key starts with `? `. Write them in
+  flow style, such as `? !!set {a}`.
 
 ### Some syntax errors are not raised as `ParseError`
 

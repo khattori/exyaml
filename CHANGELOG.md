@@ -28,7 +28,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#11](https://github.com/khattori/exyaml/issues/11))
 - A block mapping that starts with `? ` directly after `? `, such as `"? ? a\n  : 1"`, raises
   `Exyaml.ParseError`. Before, it was loaded with the key and the value mixed up.
-  Write the inner mapping in flow style, such as `? {a: 1}`.
+  Write the inner mapping in flow style, such as `? {a: 1}`. Invalid YAML with a `? ` that is
+  indented too much after another key, such as `"? [a]\n  ? b"`, raises the error, too.
   ([#58](https://github.com/khattori/exyaml/issues/58))
 
 ### Fixed
