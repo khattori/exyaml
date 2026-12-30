@@ -30,7 +30,7 @@ defmodule Exyaml.Loader do
   @parser_options [
     detailed_constr: true,
     keep_duplicate_keys: true,
-    node_mods: [Exyaml.Timestamp, Exyaml.SetNode, Exyaml.OmapNode]
+    node_mods: [Exyaml.Timestamp, Exyaml.IntNode, Exyaml.SetNode, Exyaml.OmapNode]
   ]
 
   # アトムに変換しないキー
@@ -174,16 +174,26 @@ defmodule Exyaml.Loader do
   # 改行を補うと、エラーの位置が、入力にない行になることがある
   # ほかの場合に補うと、リテラルブロックなどの値が変わってしまう
   #
+  # ブロック形式のリストの「-」で入力が終わると、yamerl 0.10.0は「-」という文字列とみなす
+  # 空白を補うと、改行がある場合と同じように、リストの要素になる
+  #
   defp last_chunk(parser) do
-    if ends_with_colon?(parser) and unclosed_flow?(parser), do: " ", else: ""
+    supply_space? =
+      case last_char(parser) do
+        ?: -> unclosed_flow?(parser)
+        ?- -> sequence_entry?(parser)
+        _ -> false
+      end
+
+    if supply_space?, do: " ", else: ""
   end
 
-  # 処理が終わらなくなる「:」は、続きを読むまで意味が決まらないため、未処理で残っている
-  # リテラルブロックなどの「:」も残っていることがあるので、これだけでは判定できない
-  defp ends_with_colon?(parser) do
+  # 特別な処理が必要な「:」と「-」は、続きを読むまで意味が決まらないため、未処理で残っている
+  # リテラルブロックなどの文字も残っていることがあるので、これだけでは判定できない
+  defp last_char(parser) do
     case get_parser_raw_data(parser) do
-      "" -> parser |> get_parser_chars() |> List.last() == ?:
-      raw_data -> String.ends_with?(raw_data, ":")
+      "" -> parser |> get_parser_chars() |> List.last()
+      raw_data -> :binary.last(raw_data)
     end
   end
 
@@ -203,6 +213,26 @@ defmodule Exyaml.Loader do
     _error -> false
   catch
     {:yamerl_exception, _errors} -> true
+  end
+
+  #
+  # 入力の最後の「-」がリストの要素になるかどうかを、改行が続く場合の処理を試して調べる
+  #
+  # 要素になれば、最後の行にあるその「-」が、最後のトークンになる
+  # リストの要素を置けない場所なら、改行がある場合と同じエラーになるようにする
+  #
+  defp sequence_entry?(parser) do
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, @flush, false)
+    # 残っている文字は、すべて補った改行
+    [line: line, column: _col] = get_parser_pos(parser)
+    last_line = line + length(get_parser_chars(parser)) - String.length(@flush)
+    match?({:yamerl_sequence_entry, ^last_line, _col}, get_parser_token(parser))
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> false
+  catch
+    {:yamerl_exception, errors} ->
+      Enum.any?(errors, &(elem(&1, 5) == :block_sequence_entry_not_allowed))
   end
 
   #
@@ -269,7 +299,7 @@ defmodule Exyaml.Loader do
   defp get_parser_parents(parser), do: elem(parser, 19)
   # 解析中のコレクションが、フロー形式（「{」や「[」）かどうか
   defp in_flow_collection?(parser), do: parser |> get_parser_collection() |> elem(0) == :fcoll
-  # defp get_parser_token(parser), do: elem(parser, 34)
+  defp get_parser_token(parser), do: elem(parser, 34)
   defp get_parser_pos(parser), do: [line: parser |> elem(9), column: parser |> elem(10)]
 
   defp node_to_term({:yamerl_str, :yamerl_node_str, _tag, _pos, str}, _keys), do: to_string(str)

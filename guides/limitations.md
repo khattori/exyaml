@@ -28,18 +28,6 @@ iex> Exyaml.loads("a: &x\n  {id: 1}\nb: *x")
 
 ([#40](https://github.com/khattori/exyaml/issues/40))
 
-### Some text is loaded as the number 0
-
-`-`, `+`, `0x` and `0o` are loaded as 0 when they are a whole value, and so are `0x` and
-`0o` with a sign, such as `-0x`. No error is raised. Quote them to get a string:
-
-```elixir
-iex> Exyaml.loads("{phone: -, fax: '-'}")
-%{"phone" => 0, "fax" => "-"}
-```
-
-([#41](https://github.com/khattori/exyaml/issues/41))
-
 ### Merge keys are not expanded
 
 `<<` is loaded as an ordinary key:
