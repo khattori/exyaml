@@ -108,6 +108,12 @@ Ranges and streams are not supported, but not all of them raise an error. Empty 
 dumped as an empty value, and a stream of two-element tuples is dumped as a map. Convert them with `Enum.to_list/1` first.
 ([#37](https://github.com/khattori/exyaml/issues/37))
 
+### A file that cannot be written raises `MatchError`
+
+If `Exyaml.dump/2` or `Exyaml.dump_all/2` cannot write to a path, for example because the
+directory does not exist, the error does not contain the path of the file.
+([#46](https://github.com/khattori/exyaml/issues/46))
+
 ### Dumping to `/dev/stdout` can delete earlier output
 
 If the standard output is redirected to a file, `Exyaml.dump("/dev/stdout", data)`
