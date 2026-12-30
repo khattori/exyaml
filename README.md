@@ -36,8 +36,8 @@ config = Exyaml.load("config.yml") || %{}
 Exyaml.dump("config.yml", Map.put(config, "debug", true))
 ```
 
-Map keys are loaded as strings, not as atoms. Comments and formatting are not kept when
-a file is loaded and dumped again.
+Map keys are loaded as strings, not as atoms, unless you use the option `:keys`. Comments
+and formatting are not kept when a file is loaded and dumped again.
 
 ## Documentation
 

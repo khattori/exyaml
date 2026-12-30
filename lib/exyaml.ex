@@ -27,9 +27,14 @@ defmodule Exyaml do
           | NaiveDateTime.t()
           | DateTime.t()
           | [value()]
-          | [{value(), value()}]
+          | [{value() | atom(), value()}]
           | MapSet.t(value())
-          | %{optional(value()) => value()}
+          | %{optional(value() | atom()) => value()}
+
+  @typedoc """
+  An option for loading. See `load/2`.
+  """
+  @type load_option :: {:keys, :strings | :existing_atoms}
 
   @doc """
   Get version.
@@ -49,6 +54,20 @@ defmodule Exyaml do
   When a path is given, the file must be encoded in UTF-8. A byte order mark is
   skipped. `Exyaml.ParseError` is raised if the file is not valid UTF-8, and
   `File.Error` if it cannot be opened.
+
+  ## Options
+
+  - `:keys` - how to load the keys of maps and ordered maps (`!!omap`) that are strings:
+    - `:strings` (default) - as strings
+    - `:existing_atoms` - as atoms, if all keys of the same map that are strings are
+      names of atoms that already exist, and otherwise as strings. No new atoms are
+      created, so this is safe for untrusted input
+
+  With `:existing_atoms`, the result depends on the code that has been loaded, because an
+  atom exists only after a module that contains it has been loaded. The keys also stay
+  strings if one of them is `"true"`, `"false"`, `"nil"`, `"nan"`, `"+inf"`, `"-inf"` or
+  `"__struct__"`, because these atoms have a special meaning. Values and the elements of
+  lists and sets are never turned into atoms.
 
   ## Files written by Exyaml 0.2.1 or earlier
 
@@ -79,26 +98,25 @@ defmodule Exyaml do
   """
   @spec load() :: value()
   @spec load(IO.device() | String.t()) :: value()
-  def load(device_or_path \\ :stdio)
-  def load(:stdio), do: Loader.load(:stdio, {:file, "<stdin>"})
-  def load(path) when is_binary(path), do: file_in_wrap(path, :load)
-  def load(device), do: Loader.load(device, {:file, "<io>"})
+  @spec load(IO.device() | String.t(), [load_option()]) :: value()
+  def load(device_or_path \\ :stdio, opts \\ []), do: in_wrap(device_or_path, :load, opts)
 
   @doc ~S"""
   Load multiple YAML documents from device or file.
 
-  Files must be encoded in UTF-8, as described in `load/1`. `File.Error` is raised
-  if a file cannot be opened.
+  Files must be encoded in UTF-8, as described in `load/2`. `File.Error` is raised
+  if a file cannot be opened. The options are the same as for `load/2`.
   """
   @spec load_all() :: Enumerable.t(value())
   @spec load_all(IO.device() | String.t()) :: Enumerable.t(value())
-  def load_all(dervice_or_path \\ :stdio)
-  def load_all(:stdio), do: Loader.load_all(:stdio, {:file, "<stdin>"})
-  def load_all(path) when is_binary(path), do: file_in_wrap(path, :load_all)
-  def load_all(device), do: Loader.load_all(device, {:file, "<io>"})
+  @spec load_all(IO.device() | String.t(), [load_option()]) :: Enumerable.t(value())
+  def load_all(device_or_path \\ :stdio, opts \\ []),
+    do: in_wrap(device_or_path, :load_all, opts)
 
   @doc ~S"""
   Load YAML data from string.
+
+  The options are the same as for `load/2`.
 
   ## Examples
 
@@ -141,6 +159,9 @@ defmodule Exyaml do
       iex> Exyaml.loads("foo: bar")
       %{"foo" => "bar"}
 
+      iex> Exyaml.loads("foo: bar", keys: :existing_atoms)
+      %{foo: "bar"}
+
       iex> Exyaml.loads("- 1")
       [1]
 
@@ -158,10 +179,13 @@ defmodule Exyaml do
 
   """
   @spec loads(String.t()) :: value()
-  def loads(text) when is_binary(text), do: string_in_wrap(:load, text)
+  @spec loads(String.t(), [load_option()]) :: value()
+  def loads(text, opts \\ []) when is_binary(text), do: string_in_wrap(:load, text, opts)
 
   @doc ~S"""
   Load multiple YAML document from string and return data as stream.
+
+  The options are the same as for `load/2`.
 
   ## Examples
 
@@ -173,7 +197,9 @@ defmodule Exyaml do
 
   """
   @spec loads_all(String.t()) :: Enumerable.t(value())
-  def loads_all(text) when is_binary(text), do: string_in_wrap(:load_all, text)
+  @spec loads_all(String.t(), [load_option()]) :: Enumerable.t(value())
+  def loads_all(text, opts \\ []) when is_binary(text),
+    do: string_in_wrap(:load_all, text, opts)
 
   @doc ~S"""
   Dump data into device or file.
@@ -332,17 +358,36 @@ defmodule Exyaml do
   @spec dumps_all(Enumerable.t()) :: String.t()
   def dumps_all(enumerable), do: string_out_wrap(:dump_all, enumerable)
 
-  defp file_in_wrap(path, fun_name) do
+  defp in_wrap(path, fun_name, opts) when is_binary(path) do
+    keys = keys_option(opts)
     source = {:file, Path.basename(path)}
-    File.open!(path, [:read, :utf8], &apply(Loader, fun_name, [&1, source]))
+    File.open!(path, [:read, :utf8], &apply(Loader, fun_name, [&1, source, keys]))
+  end
+
+  defp in_wrap(device, fun_name, opts) do
+    source = {:file, if(device == :stdio, do: "<stdin>", else: "<io>")}
+    apply(Loader, fun_name, [device, source, keys_option(opts)])
+  end
+
+  defp keys_option(opts) do
+    case Keyword.validate!(opts, keys: :strings)[:keys] do
+      keys when keys in [:strings, :existing_atoms] ->
+        keys
+
+      other ->
+        raise ArgumentError,
+              "invalid value for the option :keys, expected :strings or :existing_atoms, " <>
+                "got: #{inspect(other)}"
+    end
   end
 
   defp file_out_wrap(path, fun_name, data) do
     FileWriter.write(path, fn io -> apply(Dumper, fun_name, [io, data]) end)
   end
 
-  defp string_in_wrap(fun_name, text) do
-    {:ok, result} = StringIO.open(text, &apply(Loader, fun_name, [&1, :string]))
+  defp string_in_wrap(fun_name, text, opts) do
+    keys = keys_option(opts)
+    {:ok, result} = StringIO.open(text, &apply(Loader, fun_name, [&1, :string, keys]))
     result
   end
 
