@@ -24,27 +24,19 @@ of the line with the alias. Beyond that, `Exyaml.ParseError` is raised with the 
 Each collection, key and scalar is a value. Every 64 characters of a string, and every 64
 bytes of a binary or an integer, count as another value. The limit cannot be changed.
 
-### Some keys that start with `? ` are not read correctly
+### Some keys that start with `? ` cannot be loaded
 
 Exyaml does not write these forms, except that version 0.4.0 or earlier wrote a set inside
 a set like in the last item.
 
 - If a key that starts with `? ` is itself a block mapping whose first key starts with
-  `? `, the key and the value are mixed up. No error is raised:
-
-  ```elixir
-  iex> Exyaml.loads("? ? a\n  : 1\n")
-  %{nil => %{"a" => 1}}
-  ```
-
-  Write the inner mapping in flow style:
+  `? `, such as `"? ? a\n  : 1"`, `Exyaml.ParseError` is raised. Write the inner mapping in
+  flow style:
 
   ```elixir
   iex> Exyaml.loads("? {a: 1}\n")
   %{%{"a" => 1} => nil}
   ```
-
-  ([#58](https://github.com/khattori/exyaml/issues/58))
 
 - If a key that starts with `? ` has no value and is followed by an ordinary key of the same
   mapping, such as `"? a\nb: 1"`, `Exyaml.ParseError` is raised. Add a line with `:` after

@@ -26,6 +26,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - The line in `Exyaml.ParseError`, also in the field `line`, has another value in some cases,
   as described under "Fixed".
   ([#11](https://github.com/khattori/exyaml/issues/11))
+- A block mapping that starts with `? ` directly after `? `, such as `"? ? a\n  : 1"`, raises
+  `Exyaml.ParseError`. Before, it was loaded with the key and the value mixed up.
+  Write the inner mapping in flow style, such as `? {a: 1}`.
+  ([#58](https://github.com/khattori/exyaml/issues/58))
 
 ### Fixed
 

@@ -50,6 +50,8 @@ defmodule Exyaml.Loader do
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{])?)/
 
+  @nested_key_message ~s(A block mapping that starts with "? " is not supported directly after "? ")
+
   # エイリアスで複製できる値の数。すべてのドキュメントの合計で、1バイト読むごとに1つ増やす
   #
   # 結果では、エイリアスごとに値が複製される。エイリアスを含む値を何段も参照すると、
@@ -107,17 +109,22 @@ defmodule Exyaml.Loader do
   # yamerl 0.10.0は、コレクションが終わったときにアンカーを登録するため、「&x [&x 1]」では、
   # 後にある内側のアンカーが、外側のもので上書きされる
   #
-  # namesは、名前ごとの、最後のアンカーの番号。copiesは、エイリアスで複製できる値の数の残り
+  # 入れ子になった「? 」のキーも、ここでエラーにする（nested_key?/2）
   #
-  defp number_anchors(fun, names, copies) do
+  # namesは、名前ごとの、最後のアンカーの番号。copiesは、エイリアスで複製できる値の数の残り
+  # value_posは、アンカーを除く直前のトークンがマップの値の印なら、その位置
+  #
+  defp number_anchors(fun, names, copies, value_pos \\ nil) do
     fn
       # 入力の大きさに応じて、複製できる数を増やす
       {:add_copies, count} ->
-        number_anchors(fun, names, copies + count)
+        number_anchors(fun, names, copies + count, value_pos)
 
       {:yamerl_anchor, line, col, name} ->
         names = Map.update(names, name, 1, &(&1 + 1))
-        pass_token(fun, {:yamerl_anchor, line, col, {name, names[name]}}, names, copies)
+        token = {:yamerl_anchor, line, col, {name, names[name]}}
+        # 値の印と、内側のマップの始まりの間にあることもある
+        pass_token(fun, token, names, copies, value_pos)
 
       {:yamerl_alias, line, col, name} ->
         numbered = {name, names[name]}
@@ -144,7 +151,15 @@ defmodule Exyaml.Loader do
             pass_token(fun, {:yamerl_alias, line, col, name}, names, copies)
         end
 
+      {:yamerl_mapping_value, line, col} = token ->
+        pass_token(fun, token, names, copies, {line, col})
+
       token when is_tuple(token) ->
+        if nested_key?(token, value_pos) do
+          {line, col} = value_pos
+          raise Exyaml.ParseError, message: @nested_key_message, line: line, col: col
+        end
+
         pass_token(fun, token, names, copies)
 
       # 入力の終わり。結果のリストの先頭に、複製できる値の数の残りを加える
@@ -158,12 +173,23 @@ defmodule Exyaml.Loader do
   end
 
   # 状態が変わると、次のトークンを受け取る関数が返る
-  defp pass_token(fun, token, names, copies) do
+  defp pass_token(fun, token, names, copies, value_pos \\ nil) do
     case fun.(token) do
-      {:ok, fun} -> {:ok, number_anchors(fun, names, copies)}
+      {:ok, fun} -> {:ok, number_anchors(fun, names, copies, value_pos)}
       :ok -> :ok
     end
   end
+
+  #
+  # 「? 」の直後にある、「? 」で始まるブロック形式のマップかどうか
+  #
+  # yamerl 0.10.0は、内側の「? 」の前に値の印を補い、内側のマップを、キーではなく値として扱う
+  # 補った印は、内側のマップの始まりと同じ位置になる。本物の「:」なら、同じ位置にはならない
+  #
+  defp nested_key?({:yamerl_collection_start, line, col, _tag, :block, :mapping}, {line, col}),
+    do: true
+
+  defp nested_key?(_token, _value_pos), do: false
 
   defp add_copies(parser, count),
     do: put_elem(parser, 27, elem(parser, 27).({:add_copies, count}))
@@ -424,6 +450,7 @@ defmodule Exyaml.Loader do
     last_line = line + length(get_parser_chars(parser)) - String.length(@flush)
     match?({^token_name, ^last_line, _col}, get_parser_token(parser))
   rescue
+    Exyaml.ParseError -> true
     # 本来の処理の結果に任せる
     _error -> false
   catch
