@@ -70,6 +70,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - Time zones and fractional seconds are no longer lost, and text that merely contains
   a date or time is loaded as a string.
   ([#17](https://github.com/khattori/exyaml/issues/17))
+- If an element cannot be dumped, `dump_all/2` to an open device no longer leaves the
+  `---` of that element in the output, which was loaded as an extra `nil`. The elements
+  before it are still written.
+  ([#43](https://github.com/khattori/exyaml/issues/43))
 
 ## 0.3.0 (2026-12-29)
 

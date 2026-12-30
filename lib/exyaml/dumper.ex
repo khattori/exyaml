@@ -39,8 +39,8 @@ defmodule Exyaml.Dumper do
   @spec dump_all(IO.device(), Enumerable.t()) :: :ok
   def dump_all(device, enumerable) do
     for data <- enumerable do
-      IO.puts(device, @yaml_sep)
-      dump(device, data)
+      # 変換に失敗したときに区切りだけが残らないように、変換してから一度に書き出す
+      IO.puts(device, [@yaml_sep, @nl, do_dump(data, 0)])
     end
 
     :ok
