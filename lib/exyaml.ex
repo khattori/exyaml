@@ -27,6 +27,8 @@ defmodule Exyaml do
           | NaiveDateTime.t()
           | DateTime.t()
           | [value()]
+          | [{value(), value()}]
+          | MapSet.t(value())
           | %{optional(value()) => value()}
 
   @doc """
@@ -187,8 +189,9 @@ defmodule Exyaml do
   - lists, including keyword lists
   - `MapSet` structs and maps
 
-  Exyaml cannot load the output for `MapSet` structs and non-empty keyword lists.
-  `Exyaml.ParseError` is raised.
+  Keyword lists are dumped as an ordered map (`!!omap`), and so are other lists that
+  contain only two-element tuples, such as `[{"a", 1}]`. When an ordered map is loaded,
+  atoms used as keys become strings, as in maps.
 
   Other values, such as tuples, ranges, functions and other structs, are not
   supported. Most of them raise an error, but some enumerable structs, such as empty
@@ -301,6 +304,9 @@ defmodule Exyaml do
       "!!set\n? 1\n? 2\n? 3\n"
 
       iex> Exyaml.dumps([foo: 123, bar: "hoge"])
+      "!!omap\n- foo: 123\n- bar: hoge\n"
+
+      iex> Exyaml.dumps([{"foo", 123}, {"bar", "hoge"}])
       "!!omap\n- foo: 123\n- bar: hoge\n"
 
       iex> Stream.cycle(["test message" <> <<1,2,3,4,5>>]) |> Enum.take(10) |> Enum.join |> Exyaml.dumps

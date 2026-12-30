@@ -80,16 +80,28 @@ iex> Exyaml.loads("a: 1\na: 2")
 
 ### Tags
 
-The tags `!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!binary`, `!!seq` and
-`!!map` are supported:
+The tags `!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!binary`, `!!seq`, `!!map`,
+`!!set` and `!!omap` are supported:
 
 ```elixir
 iex> Exyaml.loads("!!str 123")
 "123"
 ```
 
-Other tags, such as `!!set`, `!!omap`, `!!timestamp` and custom tags, raise
-`Exyaml.ParseError`.
+`!!set` is loaded as a `MapSet`, and the ordered map `!!omap` as a list of tuples:
+
+```elixir
+iex> Exyaml.loads("!!set\n? 1\n? 2")
+MapSet.new([1, 2])
+
+iex> Exyaml.loads("!!omap\n- b: 1\n- a: 2")
+[{"b", 1}, {"a", 2}]
+```
+
+A set whose keys have values, and an ordered map with an entry that is not a mapping with
+one key, raise `Exyaml.ParseError`.
+
+Other tags, such as `!!timestamp` and custom tags, raise `Exyaml.ParseError`, too.
 
 ## From Elixir to YAML
 
@@ -110,39 +122,41 @@ The last column shows what you get when you load the output again.
 | `URI` | `https://example.com` | string |
 | list | sequence | same |
 | map | mapping | map, with atom keys as strings |
-| `MapSet`, keyword list | `!!set`, `!!omap` | **raises an error** |
+| `MapSet` | `!!set` | `MapSet`, with atoms as strings |
+| keyword list | `!!omap` | list of tuples, with atom keys as strings |
+| other list of two-element tuples | `!!omap` | same, with atom keys as strings |
 
 Dates with a year outside 0 to 9999 are loaded as strings.
 
 Keys such as `:a` and `"a"` are different in Elixir, but the same in YAML. If a map has
-both, only one of the values is left after loading:
+both, only one of the values is left after loading. In a set, they become one element:
 
 ```elixir
 iex> %{:a => 1, "a" => 2} |> Exyaml.dumps() |> Exyaml.loads() |> map_size()
 1
+
+iex> MapSet.new([:a, "a"]) |> Exyaml.dumps() |> Exyaml.loads()
+MapSet.new(["a"])
 ```
 
-Exyaml cannot load the output for sets and keyword lists. Convert them before dumping
-if you want to load them with Exyaml:
+The keys of a keyword list become strings, like the atom keys of a map. The order and
+duplicate keys are kept:
 
 ```elixir
-iex> Exyaml.dumps(%{"ids" => MapSet.to_list(MapSet.new([1, 2]))})
-"ids:\n  - 1\n  - 2\n"
-
-iex> Exyaml.dumps(%{"options" => Map.new(timeout: 5000)})
-"options:\n  timeout: 5000\n"
+iex> [timeout: 5000, retry: 3] |> Exyaml.dumps() |> Exyaml.loads()
+[{"timeout", 5000}, {"retry", 3}]
 ```
 
-`Map.new/1` does not keep the order or duplicate keys of a keyword list.
+Do not turn keys from untrusted YAML into atoms with `String.to_atom/1`, because atoms are
+never removed from memory. An empty keyword list is the same as an empty list.
 
 ### Values that are not supported
 
-Tuples, ranges, functions and most structs are not supported. Most of them raise an
-error, but
+Ranges, functions and most structs are not supported. Neither are tuples, except in lists
+that contain only two-element tuples. Most of these values raise an error, but
 [some ranges and streams](limitations.md#some-ranges-and-streams-do-not-raise-an-error)
-are dumped as something else. Convert them to a
-supported value first, for example a tuple with `Tuple.to_list/1` and your own struct
-with `Map.from_struct/1`:
+are dumped as something else. Convert them to a supported value first, for example a
+tuple with `Tuple.to_list/1` and your own struct with `Map.from_struct/1`:
 
 ```elixir
 iex> Exyaml.dumps(Tuple.to_list({1, 2}))

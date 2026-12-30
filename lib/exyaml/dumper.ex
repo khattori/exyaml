@@ -64,7 +64,7 @@ defmodule Exyaml.Dumper do
   defp do_dump([], _n), do: "[]"
 
   defp do_dump([_fst | _rest] = list, n) do
-    if Keyword.keyword?(list) do
+    if ordered_map?(list) do
       # 要素は1組だけのマップなので、値は「- 」の後のキーよりも、さらに1段深くする
       [
         @yaml_tag_omap
@@ -84,7 +84,7 @@ defmodule Exyaml.Dumper do
   defp do_dump(%MapSet{map: map}, _n) when map_size(map) == 0, do: [@yaml_tag_set, @sp, "{}"]
 
   defp do_dump(%MapSet{} = set, n) do
-    [@yaml_tag_set | Enum.map(set, fn val -> [@yaml_key, @sp, do_dump(val, n + 1)] end)]
+    [@yaml_tag_set | Enum.map(set, fn val -> [@yaml_key, @sp, dump_set_item(val, n + 1)] end)]
     |> Enum.intersperse([@nl, indent(n)])
   end
 
@@ -130,6 +130,11 @@ defmodule Exyaml.Dumper do
     data = if rem(utc + std, 60) == 0, do: data, else: DateTime.shift_zone!(data, "Etc/UTC")
     data |> DateTime.to_iso8601() |> String.replace("T", " ", global: false)
   end
+
+  #
+  # キーワードリストや、!!omapを読み込んだ結果のような、キーと値の組だけのリストかどうか
+  #
+  defp ordered_map?(list), do: Enum.all?(list, &match?({_key, _val}, &1))
 
   #
   # 英字で始まり、英数字と「_」だけからなる、quoteが不要な文字列かどうか
@@ -224,6 +229,22 @@ defmodule Exyaml.Dumper do
   end
 
   #
+  # セットの要素を、「? 」の後に出力する
+  #
+  # yamerlは入れ子になった「? 」を読めないため、「? 」が必要な要素はフロー形式にする
+  #
+  defp dump_set_item(%MapSet{} = set, _n), do: dump_flow(set)
+
+  defp dump_set_item(%{} = dict, n) when not is_struct(dict) do
+    text = do_dump(dict, n)
+    # 長いキーを、dump_key/2が「? 」で始めたかどうか
+    explicit_key? = is_list(text) and Enum.any?(text, &match?([[@yaml_key | _] | _], &1))
+    if explicit_key?, do: dump_flow(dict), else: text
+  end
+
+  defp dump_set_item(val, n), do: do_dump(val, n)
+
+  #
   # マップのキーを1行で出力する
   #
   # yamerlは入れ子になった「? 」のキーを読めないため、複数行になるキーはフロー形式にする
@@ -256,7 +277,7 @@ defmodule Exyaml.Dumper do
   defp dump_flow([]), do: "[]"
 
   defp dump_flow([_ | _] = list) do
-    if Keyword.keyword?(list) do
+    if ordered_map?(list) do
       pairs = Enum.map(list, fn pair -> ["{", dump_flow_pair(pair), "}"] end)
       [@yaml_tag_omap, " [", Enum.intersperse(pairs, ", "), "]"]
     else

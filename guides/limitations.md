@@ -49,6 +49,34 @@ iex> Exyaml.loads("base: &base\n  a: 1\nitem:\n  <<: *base\n  b: 2")
 %{"base" => %{"a" => 1}, "item" => %{"<<" => %{"a" => 1}, "b" => 2}}
 ```
 
+### Some keys that start with `? ` are not read correctly
+
+Exyaml does not write these forms, except that version 0.4.0 or earlier wrote a set inside
+a set like in the last item.
+
+- If a key that starts with `? ` is itself a block mapping whose first key starts with
+  `? `, the key and the value are mixed up. No error is raised:
+
+  ```elixir
+  iex> Exyaml.loads("? ? a\n  : 1\n")
+  %{nil => %{"a" => 1}}
+  ```
+
+  Write the inner mapping in flow style:
+
+  ```elixir
+  iex> Exyaml.loads("? {a: 1}\n")
+  %{%{"a" => 1} => nil}
+  ```
+
+  ([#58](https://github.com/khattori/exyaml/issues/58))
+
+- If a key that starts with `? ` has no value and is followed by an ordinary key of the same
+  mapping, such as `"? a\nb: 1"`, `Exyaml.ParseError` is raised. Add a line with `:` after
+  the first key. ([#57](https://github.com/khattori/exyaml/issues/57))
+- A block style `!!set` directly after `? `, such as `"? !!set\n  ? a"`, raises
+  `Exyaml.ParseError`. Write it in flow style, such as `? !!set {a}`.
+
 ### Some syntax errors are not raised as `ParseError`
 
 - Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
@@ -79,14 +107,6 @@ See [Files, streams and errors](files-and-errors.md#standard-input-and-output-an
 ([#34](https://github.com/khattori/exyaml/issues/34))
 
 ## Dumping
-
-### Sets and keyword lists cannot be loaded again
-
-`MapSet` structs are dumped with the tag `!!set`, and keyword lists that are not empty
-with `!!omap`. Exyaml raises `Exyaml.ParseError` for these tags.
-([#14](https://github.com/khattori/exyaml/issues/14))
-
-[Data types](data-types.md#from-elixir-to-yaml) shows how to convert them.
 
 ### Infinity and NaN become strings
 

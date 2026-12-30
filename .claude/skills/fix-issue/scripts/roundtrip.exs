@@ -58,7 +58,9 @@ positions = [
   value: &%{"k" => &1},
   key: &%{&1 => 1},
   nested: &[%{&1 => [&1]}],
-  list_key: &%{[&1] => &1}
+  list_key: &%{[&1] => &1},
+  set: &%{"k" => MapSet.new([&1]), "z" => 1},
+  ordered_map: &[{&1, [{&1, &1}]}, {"z", 1}]
 ]
 
 defmodule Tree do
@@ -68,7 +70,7 @@ defmodule Tree do
   def random(0), do: Enum.random(@scalars)
 
   def random(depth) do
-    case :rand.uniform(5) do
+    case :rand.uniform(7) do
       n when n <= 2 ->
         for _ <- 1..Enum.random(1..3), do: random(depth - 1)
 
@@ -76,7 +78,13 @@ defmodule Tree do
         for _ <- 1..Enum.random(1..3), into: %{}, do: {random(depth - 1), random(depth - 1)}
 
       5 ->
-        Enum.random([[], %{} | @scalars])
+        for _ <- 1..Enum.random(1..3), into: MapSet.new(), do: random(depth - 1)
+
+      6 ->
+        for _ <- 1..Enum.random(1..3), do: {random(depth - 1), random(depth - 1)}
+
+      7 ->
+        Enum.random([[], %{}, MapSet.new() | @scalars])
     end
   end
 end

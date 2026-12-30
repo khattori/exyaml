@@ -16,6 +16,19 @@ This file lists the changes that matter to users of Exyaml. While the version is
   spaces.
   For lists, only the indentation changes. For other values, the old output was wrong.
   ([#36](https://github.com/khattori/exyaml/issues/36))
+- Sets, and maps with a very long key, are written on one line if they are elements of
+  another set. The old output had the same meaning, but Exyaml cannot load it.
+  ([#14](https://github.com/khattori/exyaml/issues/14))
+
+### Added
+
+- The tags `!!set` and `!!omap` can be loaded, so the output for `MapSet` structs and
+  keyword lists can be loaded again. `!!set` becomes a `MapSet`, and `!!omap` a list of
+  tuples, such as `[{"a", 1}]`. Atoms used as keys become strings, as in maps.
+  ([#14](https://github.com/khattori/exyaml/issues/14))
+- Other lists that contain only two-element tuples, such as `[{"a", 1}]`, can be dumped,
+  too. The output for this list is the same as for the keyword list `[a: 1]`.
+  ([#14](https://github.com/khattori/exyaml/issues/14))
 
 ### Fixed
 
@@ -27,6 +40,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - The output for a keyword list is valid if a value is a map, a set, another keyword
   list, a multi-line string or a long binary, or if a key is a very long binary atom.
   ([#36](https://github.com/khattori/exyaml/issues/36))
+- YAML such as `"a:\n  ? 1\nb: 2"`, where a key without a value is followed by a line with
+  less indentation and another key, is loaded instead of raising an `ArgumentError`.
+  ([#14](https://github.com/khattori/exyaml/issues/14))
 
 ## 0.4.0 (2026-12-30)
 
