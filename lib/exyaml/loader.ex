@@ -133,6 +133,8 @@ defmodule Exyaml.Loader do
     in_flow_collection?(parser)
   rescue
     FunctionClauseError -> true
+    # 途中で切れたエスケープに改行が続いた場合など。本来の処理の結果に任せる
+    _error -> false
   catch
     {:yamerl_exception, _errors} -> true
   end

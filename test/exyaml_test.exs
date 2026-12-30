@@ -414,6 +414,17 @@ bar:
     end
   end
 
+  test "an escape that is cut off after a colon raises a ParseError" do
+    for {yaml, position} <- [
+          {~S("\u12:), "line 1, col 1"},
+          {~S("\U0001:), "line 1, col 1"},
+          {~S({"\u12:), "line 1, col 2"}
+        ] do
+      message = "Unexpected end-of-stream while parsing flow scalar: " <> position
+      assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+    end
+  end
+
   test "text that ends with a colon is loaded without an additional character" do
     for {yaml, value} <- [
           {"a:", %{"a" => nil}},
