@@ -25,6 +25,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- If an anchor name is used again inside a collection with the same anchor name, later
+  aliases have the value of the inner anchor, which is the last one. For example, `b` in
+  `"a: &x [&x 1, 2]\nb: *x"` is 1.
+  ([#40](https://github.com/khattori/exyaml/issues/40))
 - An alias of a collection in flow style has the value of the whole collection. For
   example, `b` in `"a: &x {id: 1}\nb: *x"` is `%{"id" => 1}` instead of `"id"`.
   ([#40](https://github.com/khattori/exyaml/issues/40))

@@ -82,7 +82,53 @@ defmodule Exyaml.Loader do
   end
 
   defp stream_start(io_device, source),
-    do: {io_device, :yamerl_constr.new(source, @parser_options), 1}
+    do: {io_device, new_parser(source), 1}
+
+  defp new_parser(source) do
+    parser = :yamerl_constr.new(source, @parser_options)
+    # パーサーがトークンを渡す関数
+    put_elem(parser, 27, parser |> elem(27) |> number_anchors(%{}))
+  end
+
+  #
+  # アンカーの名前に番号を付けて、同じ名前のアンカーを区別する
+  #
+  # yamerl 0.10.0は、コレクションが終わったときにアンカーを登録するため、「&x [&x 1]」では、
+  # 後にある内側のアンカーが、外側のもので上書きされる
+  #
+  # namesは、名前ごとの、最後のアンカーの番号
+  #
+  defp number_anchors(fun, names) do
+    fn
+      {:yamerl_anchor, line, col, name} ->
+        names = Map.update(names, name, 1, &(&1 + 1))
+        pass_token(fun, {:yamerl_anchor, line, col, {name, names[name]}}, names)
+
+      {:yamerl_alias, line, col, name} ->
+        numbered = {name, names[name]}
+
+        # 登録済みのアンカーの値。まだ終わっていないコレクションは含まれない
+        anchors = :get_constr |> fun.() |> elem(10)
+        # なければ、元の名前のまま渡して、yamerlのエラーにする
+        name = if :dict.is_key(numbered, anchors), do: numbered, else: name
+        pass_token(fun, {:yamerl_alias, line, col, name}, names)
+
+      token when is_tuple(token) ->
+        pass_token(fun, token, names)
+
+      # 状態の取り出し
+      request ->
+        fun.(request)
+    end
+  end
+
+  # 状態が変わると、次のトークンを受け取る関数が返る
+  defp pass_token(fun, token, names) do
+    case fun.(token) do
+      {:ok, fun} -> {:ok, number_anchors(fun, names)}
+      :ok -> :ok
+    end
+  end
 
   defp stream_next({_io_device, nil, _line}), do: {:halt, :ok}
 
@@ -366,9 +412,7 @@ defmodule Exyaml.Loader do
   #
   defp parser_restart(parser, last_data \\ "") do
     {doc, nil} = parser_next(parser, last_data, nil)
-    source = get_parser_source(parser)
-    parser = :yamerl_constr.new(source, @parser_options)
-    {doc, parser}
+    {doc, parser |> get_parser_source() |> new_parser()}
   end
 
   defp get_parser_source(parser), do: elem(parser, 1)

@@ -44,8 +44,30 @@ defmodule Exyaml.AnchorTest do
     end
   end
 
+  test "an alias has the value of the last anchor with its name" do
+    for {yaml, loaded} <- [
+          {"- &x 1\n- *x\n- &x 2\n- *x", [1, 1, 2, 2]},
+          {"- &x [&x 1, *x]\n- *x", [[1, 1], 1]},
+          {"- &x\n  [&x 1, 2]\n- *x", [[1, 2], 1]},
+          {"- &x\n  a: &x 1\n  b: *x\n- *x", [%{"a" => 1, "b" => 1}, 1]},
+          {"- &x [&x [&x 1], *x]\n- *x", [[[1], 1], 1]},
+          {"- &x {&x a: 1}\n- *x\n- &x [2]\n- *x", [%{"a" => 1}, "a", [2], [2]]}
+        ] do
+      assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+    end
+
+    # names are not shared between documents
+    assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all("&x 1\n---\n*x\n") end
+  end
+
   test "a collection that contains itself raises a ParseError" do
-    for yaml <- ["&x [1, *x]", "&x\n[1, *x]", "a: &x {b: [*x]}"] do
+    for yaml <- [
+          "&x [1, *x]",
+          "&x\n[1, *x]",
+          "a: &x {b: [*x]}",
+          "a: &x 1\nb: &x [2, *x]",
+          "a: &x 1\nb: &x\n  - *x"
+        ] do
       assert_raise Exyaml.ParseError, ~r/^No anchor corresponds to alias "x": /, fn ->
         Exyaml.loads(yaml)
       end
