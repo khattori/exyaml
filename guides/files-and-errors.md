@@ -103,11 +103,8 @@ rescue
     ErlangError
   ] ->
     {:error, Exception.message(error)}
-catch
-  # Some syntax errors are thrown instead of raised
-  {:yamerl_exception, _} -> {:error, "invalid YAML"}
 end
 ```
 
-The last two exceptions and the `catch` clause are needed because of a
+The last two exceptions are needed because of a
 [known limitation](limitations.md#some-syntax-errors-are-not-raised-as-parseerror).

@@ -45,6 +45,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - If a file cannot be opened, `load/1` and `load_all/1` raise `File.Error`, which names
   the path and the reason, instead of `MatchError`.
   ([#35](https://github.com/khattori/exyaml/issues/35))
+- Some syntax errors, such as the one in `"c: [1\nd: }"`, raise `Exyaml.ParseError`. They
+  were thrown as `{:yamerl_exception, _}` before, so code that catches this value has to
+  rescue the exception instead.
+  ([#38](https://github.com/khattori/exyaml/issues/38))
 
 ### Added
 
@@ -80,6 +84,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - The error for a file that cannot be opened for loading, for example because it does not
   exist, now tells which file it is.
   ([#35](https://github.com/khattori/exyaml/issues/35))
+- Syntax errors are no longer thrown, so `rescue` handles them. If yamerl reports several
+  errors, `Exyaml.ParseError` describes the first one it found.
+  ([#38](https://github.com/khattori/exyaml/issues/38))
 
 ## 0.3.0 (2026-12-29)
 

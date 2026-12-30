@@ -124,15 +124,25 @@ defmodule Exyaml.Loader do
         [line: line, column: _col] = get_parser_pos(parser)
         raise Exyaml.ParseError, message: "Invalid character found", line: line
     catch
-      {:yamerl_exception,
-       [{:yamerl_parsing_error, :error, emesg, line, col, _err, :undefined, _extra}]} ->
-        raise Exyaml.ParseError, message: emesg, line: line, col: col
-
-      {:yamerl_exception,
-       [{:yamerl_parsing_error, :error, emesg, _line, _col, _err, tok, _extra}]} ->
-        [line: line, column: col] = :yamerl_constr.get_pres_details(tok)
-        raise Exyaml.ParseError, message: emesg, line: line, col: col
+      {:yamerl_exception, errors} ->
+        #
+        # 警告や複数のエラーが含まれることがあり、後で見つかったものほど前に並んでいる
+        # 後のエラーは前のエラーの影響で起きることがあるため、最初に見つかったエラーを示す
+        #
+        errors
+        |> Enum.filter(&match?({:yamerl_parsing_error, :error, _, _, _, _, _, _}, &1))
+        |> List.last()
+        |> raise_parse_error()
     end
+  end
+
+  defp raise_parse_error({:yamerl_parsing_error, :error, emesg, line, col, _err, tok, _extra}) do
+    [line: line, column: col] =
+      if tok == :undefined,
+        do: [line: line, column: col],
+        else: :yamerl_constr.get_pres_details(tok)
+
+    raise Exyaml.ParseError, message: emesg, line: line, col: col
   end
 
   #

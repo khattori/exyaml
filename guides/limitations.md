@@ -51,12 +51,10 @@ iex> Exyaml.loads("base: &base\n  a: 1\nitem:\n  <<: *base\n  b: 2")
 
 ### Some syntax errors are not raised as `ParseError`
 
-A few syntax errors are thrown as `{:yamerl_exception, _}`, so `rescue` does not handle
-them. Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
+Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
 `ErlangError`.
-[Files, streams and errors](files-and-errors.md#errors) shows how to handle all of them.
-([#38](https://github.com/khattori/exyaml/issues/38),
-[#42](https://github.com/khattori/exyaml/issues/42))
+[Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
+([#42](https://github.com/khattori/exyaml/issues/42))
 
 ### Line numbers are wrong after the first document
 
