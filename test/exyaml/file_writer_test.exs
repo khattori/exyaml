@@ -307,6 +307,12 @@ defmodule Exyaml.FileWriterTest do
     test "a missing file whose name is not UTF-8 is not copied either", %{tmp_dir: dir} do
       link = Path.join(dir, "raw.yml")
       :ok = :file.make_symlink("new\xFF", link)
+      # Tools that go through all files of the project, such as the ones for caches in the CI,
+      # can fail on such names
+      on_exit(fn ->
+        :file.delete(Path.join(dir, "new\xFF"))
+        File.rm!(link)
+      end)
 
       # there is nothing left to fail once the output has been written
       assert dump_with_limit(link, 7000, 5000) =~ "no error"
