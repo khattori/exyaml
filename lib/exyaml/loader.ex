@@ -104,14 +104,16 @@ defmodule Exyaml.Loader do
   # 入力の終わりに、パーサーへ渡すデータ
   #
   # 閉じていない「{」や「[」の中の「:」で入力が終わると、yamerl 0.10.0の処理が終わらない
-  # 改行を補うと、閉じていないことを示すエラーになる
+  # 空白を補うと、閉じていないことを示すエラーになる
+  # 改行を補うと、エラーの位置が、入力にない行になることがある
   # ほかの場合に補うと、リテラルブロックなどの値が変わってしまう
   #
   defp last_chunk(parser) do
-    if ends_with_colon?(parser) and unclosed_flow?(parser), do: "\n", else: ""
+    if ends_with_colon?(parser) and unclosed_flow?(parser), do: " ", else: ""
   end
 
-  # 続きを読まないと「:」の意味が決まらないため、末尾の「:」は必ず未処理で残っている
+  # 処理が終わらなくなる「:」は、続きを読むまで意味が決まらないため、未処理で残っている
+  # リテラルブロックなどの「:」も残っていることがあるので、これだけでは判定できない
   defp ends_with_colon?(parser) do
     case get_parser_raw_data(parser) do
       "" -> parser |> get_parser_chars() |> List.last() == ?:
@@ -124,7 +126,7 @@ defmodule Exyaml.Loader do
   #
   # yamerlは末尾の数文字を処理せずに待つことがあるため、今の状態だけでは分からない
   # 試した結果のパーサーは使わないので、元の処理には影響しない
-  # 改行が続いてもエラーになる場合は、同じエラーになるように改行を補う
+  # 改行が続いてもエラーになる場合は、必ずエラーになる入力とみなす
   #
   defp unclosed_flow?(parser) do
     {:continue, parser} = :yamerl_constr.next_chunk(parser, "\n\n\n\n", false)

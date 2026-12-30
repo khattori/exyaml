@@ -400,7 +400,9 @@ bar:
           {"{a:", "line 1, col 4"},
           {"[a :", "line 1, col 5"},
           {"x: {a: 1, b:", "line 1, col 13"},
-          {"---\n- [\n  {a: b:", "line 3, col 9"}
+          {"---\n- [\n  {a: b:", "line 3, col 9"},
+          # the position must not be after the last line
+          {"[|\n:", "line 2, col 3"}
         ],
         load <- [&Exyaml.loads/1, &Exyaml.loads_all/1, &load_file(path, &1)] do
       # the parser must not run forever
@@ -412,10 +414,13 @@ bar:
     end
   end
 
-  test "text at the end of the input is loaded without an additional newline" do
+  test "text that ends with a colon is loaded without an additional character" do
     for {yaml, value} <- [
           {"a:", %{"a" => nil}},
           {"a: |\n  x:", %{"a" => "x:"}},
+          # yamerl has not processed the colon yet when the input ends
+          {"|\n:", ":"},
+          {">\n:", ":"},
           {"a: >-\n  {:", %{"a" => "{:"}},
           {"a: '{:'", %{"a" => "{:"}},
           {"{a: 1}", %{"a" => 1}},
