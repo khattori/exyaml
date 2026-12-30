@@ -113,11 +113,12 @@ option `keys: :existing_atoms`, which is described below, can restore atom keys.
 | `nil` | no value | `nil` |
 | `true`, `false` | `true`, `false` | same |
 | `123`, `1.5` | `123`, `1.5` | same |
+| `:"+inf"`, `:"-inf"`, `:nan` | `.inf`, `-.inf`, `.nan` | same |
 | `"text"` | `text` | same |
 | `"123"` | `'123'` | same |
 | `"a\nb"` | literal block | same |
 | `<<255, 0>>` | `!!binary /wA=` | same |
-| `:name` | `name` | `"name"` |
+| other atoms, such as `:name` | `name` | `"name"` |
 | `Date`, `Time`, `NaiveDateTime` | `2020-07-24` and so on | same |
 | `DateTime` | `2020-07-24 12:34:56Z` | `DateTime` in UTC |
 | `URI` | `https://example.com` | string |
@@ -126,6 +127,14 @@ option `keys: :existing_atoms`, which is described below, can restore atom keys.
 | `MapSet` | `!!set` | `MapSet`, with atoms as strings |
 | keyword list | `!!omap` | list of tuples, with atom keys as strings |
 | other list of two-element tuples | `!!omap` | same, with atom keys as strings |
+
+The atoms `:"+inf"`, `:"-inf"` and `:nan` stand for numbers, also as keys and in sets. To
+write the text `nan`, use the string `"nan"`:
+
+```elixir
+iex> Exyaml.dumps([:nan, "nan"])
+"- .nan\n- nan\n"
+```
 
 Dates with a year outside 0 to 9999 are loaded as strings.
 

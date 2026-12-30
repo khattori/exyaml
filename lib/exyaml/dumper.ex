@@ -21,6 +21,9 @@ defmodule Exyaml.Dumper do
   @yaml_tag_omap "!!omap"
   @yaml_tag_bin "!!binary"
 
+  # YAMLの無限大と非数を読み込んだ結果のアトム
+  @special_floats %{:"+inf" => ".inf", :"-inf" => "-.inf", :nan => ".nan"}
+
   # quoteしないと、nullや真偽値として読み込まれる文字列
   @other_type_words ~w(null Null NULL ~ true True TRUE false False FALSE)
 
@@ -49,7 +52,9 @@ defmodule Exyaml.Dumper do
   defp do_dump(nil, _n), do: ""
   defp do_dump(data, _n) when is_boolean(data), do: Atom.to_string(data)
 
-  # アトムとURIは文字列として読み込まれるため、必要なら文字列と同じようにquoteする
+  defp do_dump(data, _n) when is_map_key(@special_floats, data), do: @special_floats[data]
+
+  # ほかのアトムとURIは文字列として読み込まれるため、必要なら文字列と同じようにquoteする
   defp do_dump(data, n) when is_atom(data), do: data |> Atom.to_string() |> do_dump(n)
   defp do_dump(%URI{} = data, n), do: data |> URI.to_string() |> do_dump(n)
   defp do_dump(data, _n) when is_integer(data), do: Integer.to_string(data)
@@ -296,8 +301,9 @@ defmodule Exyaml.Dumper do
     ["{", dict |> Enum.map(&dump_flow_pair/1) |> Enum.intersperse(", "), "}"]
   end
 
-  defp dump_flow(atom) when is_atom(atom) and not is_boolean(atom),
-    do: atom |> Atom.to_string() |> dump_flow()
+  defp dump_flow(atom)
+       when is_atom(atom) and not is_boolean(atom) and not is_map_key(@special_floats, atom),
+       do: atom |> Atom.to_string() |> dump_flow()
 
   defp dump_flow(data) when is_binary(data) do
     if printable?(data),

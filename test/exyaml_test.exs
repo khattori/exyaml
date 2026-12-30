@@ -294,6 +294,47 @@ bar:
     end
   end
 
+  describe "infinity and NaN" do
+    @special_floats [{:"+inf", ".inf"}, {:"-inf", "-.inf"}, {:nan, ".nan"}]
+
+    test "are dumped as numbers" do
+      for {atom, text} <- @special_floats do
+        assert Exyaml.dumps(atom) == text <> "\n"
+        assert Exyaml.dumps([atom]) == "- #{text}\n"
+        assert Exyaml.dumps(%{atom => atom}) == "#{text}: #{text}\n"
+        # keys and set items on one line
+        assert Exyaml.dumps(%{[atom] => 1}) == "[#{text}]: 1\n"
+        assert Exyaml.dumps(%{%{atom => atom} => 1}) == "{#{text}: #{text}}: 1\n"
+      end
+    end
+
+    test "round-trip in every position" do
+      for {atom, _text} <- @special_floats,
+          data <- [
+            atom,
+            [atom, [atom]],
+            %{atom => atom},
+            %{"a" => %{atom => [atom]}},
+            [{atom, atom}],
+            MapSet.new([atom, [atom]]),
+            %{[atom] => 1},
+            %{%{atom => atom} => 1},
+            %{[{atom, atom}] => 1},
+            %{MapSet.new([atom]) => 1}
+          ] do
+        assert data |> Exyaml.dumps() |> Exyaml.loads() == data
+      end
+    end
+
+    test "differ from strings with the same text" do
+      for {atom, text} <- @special_floats,
+          string <- [Atom.to_string(atom), text],
+          data <- [[atom, string], %{atom => 1, string => 2}, %{[atom, string] => 1}] do
+        assert data |> Exyaml.dumps() |> Exyaml.loads() == data
+      end
+    end
+  end
+
   describe "map keys" do
     @long String.duplicate("x", 1100)
 
