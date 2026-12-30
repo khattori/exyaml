@@ -19,6 +19,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `[%{nil => nil}]` instead of `["?"]`, and `"a: ?"` raises `Exyaml.ParseError`.
   ([#63](https://github.com/khattori/exyaml/issues/63))
 - Aliases of collections in flow style have another value, as described under "Fixed".
+  A collection that contains an alias of itself, such as `&x [1, *x]`, raises
+  `Exyaml.ParseError`.
   ([#40](https://github.com/khattori/exyaml/issues/40))
 
 ### Fixed

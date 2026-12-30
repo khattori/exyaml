@@ -33,6 +33,25 @@ defmodule Exyaml.AnchorTest do
     assert Exyaml.loads("--- [&x [1], *x]") == [[1], [1]]
   end
 
+  test "anchors after a byte order mark or a quoted key" do
+    bom = "\uFEFF"
+
+    assert Exyaml.loads(bom <> "a: &x {b: 1}\nc: *x") == %{"a" => %{"b" => 1}, "c" => %{"b" => 1}}
+    assert Exyaml.loads(bom <> "[&x [1], &y [2], *x, *y]") == [[1], [2], [1], [2]]
+
+    for key <- ["a &b !", "a &b !c", "a&b", "&", "&x [", "é &b !<c"] do
+      assert Exyaml.loads(~s({"#{key}":&x [1], c: *x})) == %{key => [1], "c" => [1]}
+    end
+  end
+
+  test "a collection that contains itself raises a ParseError" do
+    for yaml <- ["&x [1, *x]", "&x\n[1, *x]", "a: &x {b: [*x]}"] do
+      assert_raise Exyaml.ParseError, ~r/^No anchor corresponds to alias "x": /, fn ->
+        Exyaml.loads(yaml)
+      end
+    end
+  end
+
   test "flow collections with anchors as keys" do
     assert Exyaml.loads("&x [1]: a\nb: *x") == %{[1] => "a", "b" => [1]}
     assert Exyaml.loads("{&x [1]: a, b: *x}") == %{[1] => "a", "b" => [1]}

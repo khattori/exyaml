@@ -45,9 +45,10 @@ defmodule Exyaml.Loader do
   # 同じ目的で、行を終わらせない場合に使う空白
   @spaces "    "
 
-  # アンカーと、その後のタグ、「{」か「[」
+  # アンカーと、括弧までの間（タグと空白）、「{」か「[」
   # 長い行でも時間がかからないように、一致しなかった部分を何度も調べない書き方にする
-  @re_anchor ~r/(&[^\s,\[\]{}]*+)(?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+([\[{])?/
+  # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
+  @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{])?)/
 
   #
   # 単一のYAMLドキュメントをロードする
@@ -134,45 +135,38 @@ defmodule Exyaml.Loader do
   # 処理したところで、アンカーの行番号を少し小さくする
   #
   defp feed_line(parser, data, doc) do
-    {parser, start, _col} =
+    {parser, start} =
       if String.contains?(data, "&"),
         do:
           @re_anchor
           |> Regex.scan(data, return: :index)
-          |> Enum.reduce({parser, 0, 1}, &feed_anchor(&1, &2, data)),
-        else: {parser, 0, 1}
+          |> Enum.reduce({parser, 0}, &feed_anchor(&1, &2, data)),
+        else: {parser, 0}
 
     parser_next(parser, binary_part(data, start, byte_size(data) - start), doc)
   end
 
-  # アンカーの後の「{」や「[」の前まで入力する。startとcolは、次に入力する位置
-  defp feed_anchor([_all, {pos, length}, {bracket, 1}], {parser, start, col}, data) do
-    part = fn from, to -> binary_part(data, from, to - from) end
-    name_end = next_col(col, part.(start, pos + length))
-    {[], parser} = parser_next(parser, part.(start, bracket), [])
-    {move_anchor(parser, name_end), bracket, next_col(name_end, part.(pos + length, bracket))}
+  # アンカーの後の「{」や「[」の前まで入力する。startは、次に入力する位置
+  defp feed_anchor([_anchor, {pos, length}, {bracket, 1}], {parser, start}, data) do
+    {[], parser} = parser_next(parser, binary_part(data, start, bracket - start), [])
+    {move_anchor(parser, binary_part(data, pos, length)), bracket}
   end
 
   defp feed_anchor(_no_bracket, acc, _data), do: acc
 
-  # 文字列の後の列。CRだけの改行もある
-  defp next_col(col, text) do
-    case String.split(text, "\r") do
-      [text] -> col + length(String.to_charlist(text))
-      lines -> 1 + (lines |> List.last() |> String.to_charlist() |> length())
-    end
-  end
-
   #
-  # 直前に、name_endの列で終わるアンカーがあれば、その行番号を少し小さくする
+  # 入力の最後が、アンカーと、その後のbetween（タグと空白）なら、アンカーの行番号を少し小さくする
   #
   # エラーの位置に使われることがあるため、切り上げれば元に戻るように、0.5だけ小さくする
   # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
   # 文字列やコメントの中などで、アンカーがなければ、補う前のパーサーを返す
   #
-  defp move_anchor(parser, name_end) do
+  defp move_anchor(parser, between) do
     {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
     [line: line, column: col] = get_parser_pos(new_parser)
+    # 残っている文字は、すべて補った空白
+    end_col = col + length(get_parser_chars(new_parser)) - byte_size(@spaces)
+    name_end = end_col - length(String.to_charlist(between))
 
     move = fn
       {:yamerl_anchor, ^line, anchor_col, name} when anchor_col + 1 + length(name) == name_end ->
