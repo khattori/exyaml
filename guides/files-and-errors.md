@@ -70,7 +70,7 @@ raised:
 
 | Situation | Raised |
 |---|---|
-| Invalid YAML, an unsupported tag, or a file that is not in UTF-8 | `Exyaml.ParseError` |
+| Invalid YAML, an unsupported tag, [too many values copied by aliases](limitations.md#aliases-can-copy-a-limited-number-of-values), or a file that is not in UTF-8 | `Exyaml.ParseError` |
 | A string that is not in UTF-8 | `IO.StreamError` |
 | Some invalid escapes in double-quoted text, such as `"\x0x"` | `UnicodeConversionError` or `ErlangError` |
 | A few other kinds of invalid YAML, as described in the [known limitations](limitations.md#some-syntax-errors-are-not-raised-as-parseerror) | `ArgumentError` or `FunctionClauseError` |

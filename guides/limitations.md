@@ -14,6 +14,16 @@ iex> Exyaml.loads("base: &base\n  a: 1\nitem:\n  <<: *base\n  b: 2")
 %{"base" => %{"a" => 1}, "item" => %{"<<" => %{"a" => 1}, "b" => 2}}
 ```
 
+### Aliases can copy a limited number of values
+
+Each alias copies the value of its anchor, including everything inside it. For the whole
+input, aliases can copy 1,000,000 values plus one for each byte read so far, up to the end
+of the line with the alias. Beyond that, `Exyaml.ParseError` is raised with the message
+`Too many values copied by aliases`.
+
+Each collection, key and scalar is a value. Every 64 characters of a string, and every 64
+bytes of a binary or an integer, count as another value. The limit cannot be changed.
+
 ### Some keys that start with `? ` are not read correctly
 
 Exyaml does not write these forms, except that version 0.4.0 or earlier wrote a set inside

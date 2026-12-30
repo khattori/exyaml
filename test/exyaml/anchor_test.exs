@@ -104,4 +104,85 @@ defmodule Exyaml.AnchorTest do
       assert {yaml, Exception.message(error)} |> inspect() =~ position <> "\""
     end
   end
+
+  describe "the limit for values copied by aliases" do
+    # each level has ten aliases of the level before
+    defp nested(levels, separator) do
+      Enum.map_join(0..levels, "\n", fn
+        0 -> "l0: &l0#{separator}[#{Enum.join(1..10, ", ")}]"
+        n -> "l#{n}: &l#{n}#{separator}[#{Enum.map_join(1..10, ", ", fn _ -> "*l#{n - 1}" end)}]"
+      end)
+    end
+
+    test "nested aliases raise a ParseError" do
+      for separator <- [" ", "\n  "] do
+        assert %{"l3" => [[[[1 | _] | _] | _] | _]} = Exyaml.loads(nested(3, separator))
+
+        assert_raise Exyaml.ParseError, ~r/^Too many values copied by aliases: line/, fn ->
+          Exyaml.loads(nested(30, separator))
+        end
+      end
+    end
+
+    test "nested aliases in keys, sets and ordered mappings raise a ParseError" do
+      for {first, wrap} <- [
+            {"{a: 1}", &"{? [#{&1}] : 1}"},
+            {"!!set {a}", &"!!set {[#{&1}]}"},
+            {"!!omap [a: 1]", &"!!omap [a: [#{&1}]]"}
+          ] do
+        yaml =
+          Enum.map_join(0..30, "\n", fn
+            0 -> "- &l0 " <> first
+            n -> "- &l#{n} " <> wrap.(Enum.map_join(1..10, ", ", fn _ -> "*l#{n - 1}" end))
+          end)
+
+        assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(yaml) end
+      end
+    end
+
+    test "long strings, binaries and integers count by their size" do
+      for value <- [
+            String.duplicate("a", 100_000),
+            "!!binary " <> String.duplicate("QUJD", 25_000),
+            String.duplicate("9", 50_000)
+          ] do
+        yaml = "- &x #{value}\n" <> String.duplicate("- *x\n", 5_000)
+        assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(yaml) end
+      end
+    end
+
+    @tag timeout: 10_000
+    test "the limit is reached in a flow collection that is not closed" do
+      # one more alias of l4 is too many
+      full = nested(4, " ") <> "\nq: [#{Enum.map_join(1..7, ", ", fn _ -> "*l4" end)}]\n"
+
+      for tail <- ["z: [*l4 :", "z: {*l4 :", "z: [*l4 :\n", "z:\n- *l4\n-", "z: *l4"] do
+        assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(full <> tail) end
+      end
+    end
+
+    test "all documents count together" do
+      yaml = nested(4, " ") <> "\n"
+
+      for separator <- ["---\n", "...\n"] do
+        assert length(Exyaml.loads_all(yaml <> separator <> yaml)) == 2
+        many = String.duplicate(yaml <> separator, 20)
+        assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads_all(many) end
+      end
+    end
+
+    test "the limit grows with the size of the input" do
+      # 1,201,200 copied values
+      yaml = "- &x [#{Enum.join(1..1000, ", ")}]\n" <> String.duplicate("- *x\n", 1_200)
+      comment = "# #{String.duplicate("a", 250_000)}\n"
+
+      assert_raise Exyaml.ParseError, ~r/^Too many values/, fn -> Exyaml.loads(yaml) end
+      assert length(Exyaml.loads(comment <> yaml)) == 1_201
+    end
+
+    test "large input with ordinary aliases is loaded" do
+      yaml = "- &x {a: 1, b: [2, 3]}\n" <> String.duplicate("- *x\n", 20_000)
+      assert yaml |> Exyaml.loads() |> length() == 20_001
+    end
+  end
 end
