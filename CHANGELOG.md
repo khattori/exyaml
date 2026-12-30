@@ -43,6 +43,12 @@ This file lists the changes that matter to users of Exyaml. While the version is
   as described under "Fixed".
   ([#23](https://github.com/khattori/exyaml/issues/23))
 
+### Added
+
+- The public functions have type specifications, and the new type `t:Exyaml.value/0`
+  describes the values that are loaded. Dialyzer may report new warnings in code that
+  uses Exyaml.
+
 ### Fixed
 
 - `dump/2` and `dump_all/2` no longer lose the old content when the disk is full and

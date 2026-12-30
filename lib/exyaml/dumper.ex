@@ -30,11 +30,13 @@ defmodule Exyaml.Dumper do
                     ~w(:[ :] :{ :}) ++
                     for(mark <- ~w(- ? --- ...), space <- [@sp, @tab], do: mark <> space)
 
+  @spec dump(IO.device(), term()) :: :ok
   def dump(device, data) do
     IO.puts(device, do_dump(data, 0))
   end
 
   # StreamやEnumerable
+  @spec dump_all(IO.device(), Enumerable.t()) :: :ok
   def dump_all(device, enumerable) do
     for data <- enumerable do
       IO.puts(device, @yaml_sep)
@@ -319,6 +321,7 @@ defmodule Exyaml.Dumper do
       false
 
   """
+  @spec printable?(binary()) :: boolean()
   def printable?(string) when is_binary(string) do
     not String.contains?(string, ["\v", "\b", "\f", "\e", "\d", "\a"]) and
       String.printable?(string)

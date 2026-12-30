@@ -1,6 +1,9 @@
 defmodule Exyaml.Loader do
   @on_load :init
 
+  # エラーの位置を示すための、読み込み元の情報
+  @type source :: {:file, String.t()} | :string
+
   # --- *\n
   # ... *\n   ドキュメントの終わり
   # - すでに終わった後に空行は無視される
@@ -24,6 +27,7 @@ defmodule Exyaml.Loader do
   # 単一のYAMLドキュメントをロードする
   # 複数ドキュメントの場合はエラーとなる
   #
+  @spec load(IO.device(), source()) :: Exyaml.value()
   def load(device, source) do
     stream(device, source)
     # 複数ドキュメントかどうかチェックするため最大2つ取り出す
@@ -38,6 +42,7 @@ defmodule Exyaml.Loader do
   #
   # 複数のYAMLドキュメントをロードして、ストリームデータとして返す
   #
+  @spec load_all(IO.device(), source()) :: Enumerable.t(Exyaml.value())
   def load_all(device, source), do: stream(device, source)
 
   defp stream(device, source) do
