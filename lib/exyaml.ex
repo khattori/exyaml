@@ -215,9 +215,12 @@ defmodule Exyaml do
   - lists, including keyword lists
   - `MapSet` structs and maps
 
+  The atoms `:"+inf"`, `:"-inf"` and `:nan` are dumped as the numbers `.inf`, `-.inf` and
+  `.nan`, also as keys. Other atoms, except `nil` and booleans, are dumped as strings.
+
   Keyword lists are dumped as an ordered map (`!!omap`), and so are other lists that
   contain only two-element tuples, such as `[{"a", 1}]`. When an ordered map is loaded,
-  atoms used as keys become strings, as in maps.
+  atoms used as keys become strings, as in maps, except `:"+inf"`, `:"-inf"` and `:nan`.
 
   Other values, such as tuples, ranges, functions and other structs, are not
   supported. Most of them raise an error, but some enumerable structs, such as empty

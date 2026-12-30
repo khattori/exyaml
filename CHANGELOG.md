@@ -3,6 +3,22 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Incompatible changes
+
+- The atoms `:"+inf"`, `:"-inf"` and `:nan` are dumped as `.inf`, `-.inf` and `.nan`, also
+  as keys and in sets, instead of `+inf`, `-inf` and `nan`. If you use one of them as an
+  ordinary name, such as `%{nan: 1}`, it is no longer loaded as a string. Use a string
+  instead, such as `%{"nan" => 1}`.
+  ([#32](https://github.com/khattori/exyaml/issues/32))
+
+### Fixed
+
+- `.inf`, `-.inf` and `.nan` stay the same if they are loaded and dumped again. Before, they
+  became strings.
+  ([#32](https://github.com/khattori/exyaml/issues/32))
+
 ## 0.6.0 (2026-12-30)
 
 ### Incompatible changes

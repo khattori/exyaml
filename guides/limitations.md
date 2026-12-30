@@ -83,18 +83,6 @@ See [Files, streams and errors](files-and-errors.md#standard-input-and-output-an
 
 ## Dumping
 
-### Infinity and NaN become strings
-
-`.inf`, `-.inf` and `.nan` are loaded as `:"+inf"`, `:"-inf"` and `:nan`, but these
-atoms are dumped as ordinary strings:
-
-```elixir
-iex> ".inf" |> Exyaml.loads() |> Exyaml.dumps()
-"+inf\n"
-```
-
-([#32](https://github.com/khattori/exyaml/issues/32))
-
 ### Some ranges and streams do not raise an error
 
 Ranges and streams are not supported, but not all of them raise an error. Empty ones are
