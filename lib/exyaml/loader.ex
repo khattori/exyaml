@@ -42,6 +42,13 @@ defmodule Exyaml.Loader do
   # 未処理で残っている末尾の数文字を、yamerlに処理させるための改行
   @flush "\n\n\n\n"
 
+  # 同じ目的で、行を終わらせない場合に使う空白
+  @spaces "    "
+
+  # アンカーと、その後のタグ、「{」か「[」
+  # 長い行でも時間がかからないように、一致しなかった部分を何度も調べない書き方にする
+  @re_anchor ~r/(&[^\s,\[\]{}]*+)(?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+([\[{])?/
+
   #
   # 単一のYAMLドキュメントをロードする
   # 複数ドキュメントの場合はエラーとなる
@@ -109,14 +116,92 @@ defmodule Exyaml.Loader do
     cond do
       Regex.match?(@re_document_sep, data) ->
         {doc, parser} = parser_restart(parser)
-        parser_next(parser, data, doc)
+        feed_line(parser, data, doc)
 
       Regex.match?(@re_document_end, data) ->
         parser_restart(parser, data)
 
       true ->
-        parser |> close_pending_keys(data) |> parser_next(data, [])
+        parser |> close_pending_keys(data) |> feed_line(data, [])
     end
+  end
+
+  #
+  # 1行をパーサーに入力する
+  #
+  # yamerl 0.10.0は、「&x {」や「&x [」のように同じ行にあるアンカーを、コレクションではなく、
+  # その後の最初のスカラーに付ける。アンカーが前の行にあれば正しいので、「{」や「[」の前まで
+  # 処理したところで、アンカーの行番号を少し小さくする
+  #
+  defp feed_line(parser, data, doc) do
+    {parser, start, _col} =
+      if String.contains?(data, "&"),
+        do:
+          @re_anchor
+          |> Regex.scan(data, return: :index)
+          |> Enum.reduce({parser, 0, 1}, &feed_anchor(&1, &2, data)),
+        else: {parser, 0, 1}
+
+    parser_next(parser, binary_part(data, start, byte_size(data) - start), doc)
+  end
+
+  # アンカーの後の「{」や「[」の前まで入力する。startとcolは、次に入力する位置
+  defp feed_anchor([_all, {pos, length}, {bracket, 1}], {parser, start, col}, data) do
+    part = fn from, to -> binary_part(data, from, to - from) end
+    name_end = next_col(col, part.(start, pos + length))
+    {[], parser} = parser_next(parser, part.(start, bracket), [])
+    {move_anchor(parser, name_end), bracket, next_col(name_end, part.(pos + length, bracket))}
+  end
+
+  defp feed_anchor(_no_bracket, acc, _data), do: acc
+
+  # 文字列の後の列。CRだけの改行もある
+  defp next_col(col, text) do
+    case String.split(text, "\r") do
+      [text] -> col + length(String.to_charlist(text))
+      lines -> 1 + (lines |> List.last() |> String.to_charlist() |> length())
+    end
+  end
+
+  #
+  # 直前に、name_endの列で終わるアンカーがあれば、その行番号を少し小さくする
+  #
+  # エラーの位置に使われることがあるため、切り上げれば元に戻るように、0.5だけ小さくする
+  # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
+  # 文字列やコメントの中などで、アンカーがなければ、補う前のパーサーを返す
+  #
+  defp move_anchor(parser, name_end) do
+    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    [line: line, column: col] = get_parser_pos(new_parser)
+
+    move = fn
+      {:yamerl_anchor, ^line, anchor_col, name} when anchor_col + 1 + length(name) == name_end ->
+        {:yamerl_anchor, line - 0.5, anchor_col, name}
+
+      token ->
+        token
+    end
+
+    # アンカーは、タグとともに、出力を待つトークンの先頭か、次のトークンに付けるものとして残っている
+    {newest, rest} = new_parser |> elem(28) |> Enum.split(2)
+    tokens = Enum.map(newest, move) ++ rest
+    last_anchor = new_parser |> elem(33) |> move.()
+
+    if tokens == elem(new_parser, 28) and last_anchor == elem(new_parser, 33) do
+      parser
+    else
+      new_parser
+      |> put_elem(28, tokens)
+      |> put_elem(33, last_anchor)
+      # 補った空白の分だけ、位置を戻す
+      |> put_elem(10, col - byte_size(@spaces))
+      |> put_elem(8, elem(new_parser, 8) - byte_size(@spaces))
+    end
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> parser
+  catch
+    {:yamerl_exception, _errors} -> parser
   end
 
   #
@@ -277,6 +362,8 @@ defmodule Exyaml.Loader do
         do: [line: line, column: col],
         else: :yamerl_constr.get_pres_details(tok)
 
+    # move_anchor/2で小さくした行番号を元に戻す
+    line = if is_float(line), do: ceil(line), else: line
     raise Exyaml.ParseError, message: emesg, line: line, col: col
   end
 
