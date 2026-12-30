@@ -56,7 +56,9 @@ iex> Exyaml.loads("base: &base\n  a: 1\nitem:\n  <<: *base\n  b: 2")
 - A number or boolean after a `%YAML 1.1` line without a following `---` raises
   `FunctionClauseError`. ([#48](https://github.com/khattori/exyaml/issues/48))
 - An alias without an anchor and an unknown directive raise `ArgumentError` if their name
-  has characters outside Latin-1, such as `*日本` or `%日本`. ([#49](https://github.com/khattori/exyaml/issues/49))
+  has characters outside Latin-1, such as `*日本` or `%日本`. So does a block mapping after
+  a flow mapping with a key without a value, such as `"{a}\nb: 1"`.
+  ([#49](https://github.com/khattori/exyaml/issues/49))
 
 [Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
 

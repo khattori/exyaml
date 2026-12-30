@@ -390,6 +390,62 @@ bar:
     end
   end
 
+  @tag :tmp_dir
+  test "input that ends with a colon in a flow collection raises a ParseError", %{tmp_dir: dir} do
+    path = Path.join(dir, "test.yml")
+
+    for {yaml, position} <- [
+          {"{:", "line 1, col 3"},
+          {"[:", "line 1, col 3"},
+          {"{a:", "line 1, col 4"},
+          {"[a :", "line 1, col 5"},
+          {"x: {a: 1, b:", "line 1, col 13"},
+          {"---\n- [\n  {a: b:", "line 3, col 9"},
+          # the position must not be after the last line
+          {"[|\n:", "line 2, col 3"}
+        ],
+        load <- [&Exyaml.loads/1, &Exyaml.loads_all/1, &load_file(path, &1)] do
+      # the parser must not run forever
+      task = Task.async(fn -> catch_error(load.(yaml)) end)
+      result = Task.yield(task, 2000) || Task.shutdown(task, :brutal_kill)
+
+      assert {:ok, %Exyaml.ParseError{} = error} = result, "no result for #{inspect(yaml)}"
+      assert Exception.message(error) == "Unfinished flow collection: " <> position
+    end
+  end
+
+  test "an escape that is cut off after a colon raises a ParseError" do
+    for {yaml, position} <- [
+          {~S("\u12:), "line 1, col 1"},
+          {~S("\U0001:), "line 1, col 1"},
+          {~S({"\u12:), "line 1, col 2"}
+        ] do
+      message = "Unexpected end-of-stream while parsing flow scalar: " <> position
+      assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+    end
+  end
+
+  test "text that ends with a colon is loaded without an additional character" do
+    for {yaml, value} <- [
+          {"a:", %{"a" => nil}},
+          {"a: |\n  x:", %{"a" => "x:"}},
+          # yamerl has not processed the colon yet when the input ends
+          {"|\n:", ":"},
+          {">\n:", ":"},
+          {"a: >-\n  {:", %{"a" => "{:"}},
+          {"a: '{:'", %{"a" => "{:"}},
+          {"{a: 1}", %{"a" => 1}},
+          {"{:}", %{nil => nil}}
+        ] do
+      assert Exyaml.loads(yaml) == value
+    end
+  end
+
+  defp load_file(path, yaml) do
+    File.write!(path, yaml)
+    Exyaml.load(path)
+  end
+
   describe "UTF-8 files" do
     @describetag :tmp_dir
 
