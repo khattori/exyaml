@@ -4,6 +4,9 @@ defmodule Exyaml.Loader do
   # エラーの位置を示すための、読み込み元の情報
   @type source :: {:file, String.t()} | :string
 
+  # マップと!!omapのキーの変換方法
+  @type keys :: :strings | :existing_atoms
+
   # --- *\n
   # ... *\n   ドキュメントの終わり
   # - すでに終わった後に空行は無視される
@@ -37,9 +40,9 @@ defmodule Exyaml.Loader do
   # 単一のYAMLドキュメントをロードする
   # 複数ドキュメントの場合はエラーとなる
   #
-  @spec load(IO.device(), source()) :: Exyaml.value()
-  def load(device, source) do
-    stream(device, source)
+  @spec load(IO.device(), source(), keys()) :: Exyaml.value()
+  def load(device, source, keys) do
+    stream(device, source, keys)
     # 複数ドキュメントかどうかチェックするため最大2つ取り出す
     |> Enum.take(2)
     |> case do
@@ -52,16 +55,16 @@ defmodule Exyaml.Loader do
   #
   # 複数のYAMLドキュメントをロードして、ストリームデータとして返す
   #
-  @spec load_all(IO.device(), source()) :: Enumerable.t(Exyaml.value())
-  def load_all(device, source), do: stream(device, source)
+  @spec load_all(IO.device(), source(), keys()) :: Enumerable.t(Exyaml.value())
+  def load_all(device, source, keys), do: stream(device, source, keys)
 
-  defp stream(device, source) do
+  defp stream(device, source, keys) do
     Stream.resource(
       fn -> stream_start(device, source) end,
       &stream_next/1,
       &stream_after/1
     )
-    |> Enum.map(fn {:yamerl_doc, node} -> node_to_term(node) end)
+    |> Enum.map(fn {:yamerl_doc, node} -> node_to_term(node, keys) end)
   end
 
   defp stream_start(io_device, source),
@@ -263,28 +266,60 @@ defmodule Exyaml.Loader do
   # defp get_parser_token(parser), do: elem(parser, 34)
   defp get_parser_pos(parser), do: [line: parser |> elem(9), column: parser |> elem(10)]
 
-  defp node_to_term({:yamerl_str, :yamerl_node_str, _tag, _pos, str}), do: to_string(str)
-  defp node_to_term({:yamerl_int, :yamerl_node_int, _tag, _pos, int}), do: int
-  defp node_to_term({:yamerl_float, :yamerl_node_float, _tag, _pos, float}), do: float
-  defp node_to_term({:yamerl_null, :yamerl_node_null, _tag, _pos}), do: nil
-  defp node_to_term({:yamerl_bool, :yamerl_node_bool, _tag, _pos, bool}), do: bool
-  defp node_to_term({:yamerl_binary, :yamerl_node_binary, _tag, _pos, bin}), do: bin
+  defp node_to_term({:yamerl_str, :yamerl_node_str, _tag, _pos, str}, _keys), do: to_string(str)
+  defp node_to_term({:yamerl_int, :yamerl_node_int, _tag, _pos, int}, _keys), do: int
+  defp node_to_term({:yamerl_float, :yamerl_node_float, _tag, _pos, float}, _keys), do: float
+  defp node_to_term({:yamerl_null, :yamerl_node_null, _tag, _pos}, _keys), do: nil
+  defp node_to_term({:yamerl_bool, :yamerl_node_bool, _tag, _pos, bool}, _keys), do: bool
+  defp node_to_term({:yamerl_binary, :yamerl_node_binary, _tag, _pos, bin}, _keys), do: bin
 
-  defp node_to_term({:exyaml_timestamp, Exyaml.Timestamp, _tag, _pos, value}), do: value
+  defp node_to_term({:exyaml_timestamp, Exyaml.Timestamp, _tag, _pos, value}, _keys), do: value
 
-  defp node_to_term({:exyaml_set, Exyaml.SetNode, _tag, _pos, keys}),
-    do: MapSet.new(keys, &node_to_term/1)
+  defp node_to_term({:exyaml_set, Exyaml.SetNode, _tag, _pos, items}, keys),
+    do: MapSet.new(items, &node_to_term(&1, keys))
 
-  # 外部のYAMLからアトムを作らないように、キーは文字列のままにする
-  defp node_to_term({:exyaml_omap, Exyaml.OmapNode, _tag, _pos, pairs}),
-    do: Enum.map(pairs, fn {key, val} -> {node_to_term(key), node_to_term(val)} end)
+  defp node_to_term({:exyaml_omap, Exyaml.OmapNode, _tag, _pos, pairs}, keys),
+    do: pairs |> pairs_to_terms(keys) |> convert_keys(keys)
 
-  defp node_to_term({:yamerl_seq, :yamerl_node_seq, _tag, _pos, seq, _count}),
-    do: Enum.map(seq, &node_to_term/1)
+  defp node_to_term({:yamerl_seq, :yamerl_node_seq, _tag, _pos, seq, _count}, keys),
+    do: Enum.map(seq, &node_to_term(&1, keys))
 
-  defp node_to_term({:yamerl_map, :yamerl_node_map, _tag, _pos, map}) do
-    for {key, val} <- map, into: %{} do
-      {node_to_term(key), node_to_term(val)}
-    end
+  defp node_to_term({:yamerl_map, :yamerl_node_map, _tag, _pos, pairs}, keys),
+    do: pairs |> pairs_to_terms(keys) |> Map.new() |> convert_map_keys(keys)
+
+  defp pairs_to_terms(pairs, keys),
+    do: Enum.map(pairs, fn {key, val} -> {node_to_term(key, keys), node_to_term(val, keys)} end)
+
+  defp convert_map_keys(map, :strings), do: map
+
+  defp convert_map_keys(map, keys) do
+    converted = map |> Map.to_list() |> convert_keys(keys) |> Map.new()
+
+    # 「.nan」と「nan」のように、変換すると同じになるキーがあれば、値が失われないように変換しない
+    if map_size(converted) == map_size(map), do: converted, else: map
   end
+
+  #
+  # 文字列のキーを、既にあるアトムに変換する
+  #
+  # 外部のYAMLからアトムを作らないように、アトムがないキーが1つでもあれば、すべて文字列のままにする
+  #
+  defp convert_keys(pairs, :strings), do: pairs
+
+  defp convert_keys(pairs, :existing_atoms) do
+    Enum.map(pairs, fn {key, val} -> {existing_atom(key), val} end)
+  catch
+    :no_atom -> pairs
+  end
+
+  # 真偽値やnilと区別できなくなるアトムには変換しない
+  defp existing_atom(key) when key in ["true", "false", "nil"], do: throw(:no_atom)
+
+  defp existing_atom(key) when is_binary(key) do
+    String.to_existing_atom(key)
+  rescue
+    ArgumentError -> throw(:no_atom)
+  end
+
+  defp existing_atom(key), do: key
 end
