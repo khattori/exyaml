@@ -55,10 +55,8 @@ such as `{a: null}`, or write the collection directly after the key, such as `k:
 
 ### Some syntax errors are not raised as `ParseError`
 
-- Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
-  `ErlangError`. ([#42](https://github.com/khattori/exyaml/issues/42))
-- A number or boolean after a `%YAML 1.1` line without a following `---` raises
-  `FunctionClauseError`. ([#48](https://github.com/khattori/exyaml/issues/48))
+A number or boolean after a `%YAML 1.1` line without a following `---` raises
+`FunctionClauseError`. ([#48](https://github.com/khattori/exyaml/issues/48))
 
 [Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
 
