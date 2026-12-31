@@ -53,6 +53,26 @@ Examples are `"k:\n  {a}\nl: 1"` and `"? k\n: {a}\nl: 1"`. Write the empty value
 such as `{a: null}`, or write the collection directly after the key, such as `k: {a}`.
 ([#82](https://github.com/khattori/exyaml/issues/82))
 
+### Large flow collections are slow to load
+
+If the whole input is a flow collection, such as a large JSON document, the time to load it
+grows with about the square of its size, even if it has line breaks: 50 KB can take more than
+a second, and 100 KB about four times as long. A flow collection after `- ` is slow, too, but
+one after a key on the same line, such as `key: [1, 2]`, is not.
+([#96](https://github.com/khattori/exyaml/issues/96))
+
+If the input is JSON, write `--- ` before it. The result is the same, and it is loaded much
+faster:
+
+```elixir
+iex> json = ~s([{"id": 1, "tags": ["a", "b"]}])
+iex> Exyaml.loads("--- " <> json)
+[%{"id" => 1, "tags" => ["a", "b"]}]
+```
+
+Some other inputs with many brackets, aliases or tags on one line are slow for the same
+reason. Limit the size of input that you do not trust before you load it.
+
 ### Some syntax errors are not raised as `ParseError`
 
 A number or boolean after a `%YAML 1.1` line without a following `---` raises
