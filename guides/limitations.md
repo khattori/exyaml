@@ -38,7 +38,7 @@ a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
   %{%{"a" => 1} => nil}
   ```
 
-- If the inner block mapping starts with an empty key, such as `"? : 1"`,
+- If the inner block mapping starts with an empty key, such as `"? : 1"` or `"?\n  : 1"`,
   `Exyaml.ParseError` is raised, too. Write the inner mapping in flow style, such as
   `? {: 1}`, or write the key as `null`, such as `? null: 1`.
 - A block style `!!set` directly after `? `, such as `"? !!set\n  ? a"`, raises

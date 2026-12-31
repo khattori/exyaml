@@ -214,9 +214,9 @@ defmodule Exyaml.Loader do
   defp position({:yamerl_mapping_value, line, col}, _state), do: {:value, line, col}
   defp position({:yamerl_mapping_key, line, col}, _state), do: {:key, line, col}
 
-  # タグの付いた空のキーや値は、補われたものではない
+  # タグの付いた空のキーや値は、補われたものではない。「!」だけのタグは{:non_specific, ~c"!"}になる
   defp position(
-         {:yamerl_scalar, line, col, {:yamerl_tag, _, _, {:non_specific, _}}, _, :plain, []},
+         {:yamerl_scalar, line, col, {:yamerl_tag, _, _, {:non_specific, ~c"?"}}, _, :plain, []},
          %{prev: {kind, line, col}}
        )
        when kind in [:key, :inner_value],
