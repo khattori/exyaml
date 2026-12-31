@@ -34,15 +34,34 @@ defmodule Exyaml.ArgumentErrorTest do
 
   test "a key after a flow collection with an empty value is a ParseError" do
     assert_errors([
-      {"{a}\nb: 1", "Unexpected mapping key: line 2"},
-      {"{a}\n\n# c\nb: 1\n", "Unexpected mapping key: line 4"},
-      {"[a: ]\r\nb: 1\r\n", "Unexpected mapping key: line 2"},
-      {"- {a}\nl: 1\n", "Unexpected mapping key: line 2"},
-      {"k:\n  - {a}\n  b: 1\n", "Unexpected mapping key: line 3"}
+      {"{a}\nb: 1", "Unexpected mapping key: line 2, col 1"},
+      {"{a}\n\n# c\nb: 1\n", "Unexpected mapping key: line 4, col 1"},
+      {"[a: ]\r\nb: 1\r\n", "Unexpected mapping key: line 2, col 1"},
+      {"- {a}\nl: 1\n", "Unexpected mapping key: line 2, col 1"},
+      {"k:\n  - {a}\n  b: 1\n", "Unexpected mapping key: line 3, col 3"},
+      {"{a}\n'日 本' : 1\n", "Unexpected mapping key: line 2, col 1"},
+      {"{a}\n&x b: 1\n", "Unexpected mapping key: line 2, col 1"},
+      # 「:」は、次の行を読むときに処理される
+      {"{a}\nb:", "Unexpected mapping key: line 2, col 1"},
+      {"{a}\nb:\n", "Unexpected mapping key: line 2, col 1"},
+      {"{a}\nb :\r\n\r\nc: 1\r\n", "Unexpected mapping key: line 2, col 1"},
+      {"[a: ]\nb:\n\n", "Unexpected mapping key: line 2, col 1"}
     ])
 
     error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all("x: 1\n---\n{a}\nb: 1") end
-    assert Exception.message(error) == "Unexpected mapping key: line 4"
+    assert Exception.message(error) == "Unexpected mapping key: line 4, col 1"
+  end
+
+  test "an earlier error is not hidden" do
+    mapping = "A mapping closing character is used to close a sequence collection"
+    sequence = "A sequence closing character is used to close a mapping collection"
+
+    assert_errors([
+      {"[a: }\n", "#{mapping}: line 1, col 5"},
+      {"[a: }\nb: 1\n", "#{mapping}: line 1, col 5"},
+      {"[a: }\nb:\n", "#{mapping}: line 1, col 5"},
+      {"x: 1\ny:\n  - [a, {b]]\nz: 1\n", "#{sequence}: line 3, col 11"}
+    ])
   end
 
   test "unknown directives are ignored for every name" do
@@ -51,6 +70,8 @@ defmodule Exyaml.ArgumentErrorTest do
           {"%日本 x\n---\na", ["a"]},
           {"%é日 日本\n---\na", ["a"]},
           {"%日本\n---\na", ["a"]},
+          {"%日本\u3000x\n---\na", ["a"]},
+          {"%日\u00A0本\tx\n---\na", ["a"]},
           {"%😀 x\r\n---\r\na", ["a"]},
           {"\uFEFF%日本 x\n---\na", ["a"]},
           {"# c\n\n%日本 x\n---\na", ["a"]},

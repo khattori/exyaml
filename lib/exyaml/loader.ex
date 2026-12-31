@@ -72,7 +72,7 @@ defmodule Exyaml.Loader do
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{\]},:#\r\n])?)/
 
   # ディレクティブの名前。入力の先頭には、BOMがあってもよい
-  @re_directive_name ~r/^\x{FEFF}?+%\K\S++/u
+  @re_directive_name ~r/^\x{FEFF}?+%\K[^ \t\r\n]++/u
 
   # move_anchor/2で、アンカーの行番号に掛ける数。10億行までは、必ず1より小さくなる
   @anchor_line_scale 1.0e-9
@@ -832,21 +832,43 @@ defmodule Exyaml.Loader do
         # 「{a}」のように空の値を含むフロー形式のコレクションの後にキーがあると、
         # yamerl 0.10.0は、キーの印を入れる位置を誤り、ArgumentError が発生する
         #
-        [line: line, column: _col] = get_parser_pos(parser)
-        # 前の行の改行が、まだ処理されていないことがある
-        line = line + Enum.count(unread_chars(parser), &(&1 == ?\n))
-        raise Exyaml.ParseError, message: "Unexpected mapping key", line: line
+        # 括弧の閉じ間違いなど、先に見つかるエラーがあれば、それを示す
+        #
+        [impl_key(line: line, col: col) | _] =
+          parser |> feed_until_crash(data) |> yamerl_parser(:ik_stack)
+
+        raise Exyaml.ParseError, message: "Unexpected mapping key", line: line, col: col
     catch
       {:yamerl_exception, errors} ->
-        #
-        # 警告や複数のエラーが含まれることがあり、後で見つかったものほど前に並んでいる
-        # 後のエラーは前のエラーの影響で起きることがあるため、最初に見つかったエラーを示す
-        #
-        errors
-        |> Enum.filter(&match?({:yamerl_parsing_error, :error, _, _, _, _, _, _}, &1))
-        |> List.last()
-        |> raise_parse_error()
+        errors |> first_error() |> raise_parse_error()
     end
+  end
+
+  # ArgumentErrorになる入力を1文字ずつ与え、その直前のパーサーを返す
+  # 入力の終わりで処理される文字が残っていることもあるため、改行を続ける
+  defp feed_until_crash(parser, data) do
+    Enum.reduce_while(String.codepoints(data <> @flush), parser, fn char, parser ->
+      try do
+        {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+        {:cont, new_parser}
+      rescue
+        ArgumentError -> {:halt, parser}
+      catch
+        {:yamerl_exception, errors} -> errors |> first_error() |> raise_parse_error()
+      end
+    end)
+  end
+
+  #
+  # yamerlのエラーのうち、最初に見つかったもの
+  #
+  # 警告や複数のエラーが含まれることがあり、後で見つかったものほど前に並んでいる
+  # 後のエラーは前のエラーの影響で起きることがあるため、最初に見つかったエラーを示す
+  #
+  defp first_error(errors) do
+    errors
+    |> Enum.filter(&match?({:yamerl_parsing_error, :error, _, _, _, _, _, _}, &1))
+    |> List.last()
   end
 
   defp original_line(line) when is_float(line), do: round(line / @anchor_line_scale)

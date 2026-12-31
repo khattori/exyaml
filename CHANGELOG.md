@@ -21,7 +21,7 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#71](https://github.com/khattori/exyaml/issues/71))
 - An alias of an anchor on an empty value has another value than before, as described under
   "Fixed". ([#74](https://github.com/khattori/exyaml/issues/74))
-- Some inputs that raised `ArgumentError` now raise `Exyaml.ParseError` with the line:
+- Some inputs that raised `ArgumentError` now raise `Exyaml.ParseError` with the position:
   an alias without an anchor whose name has characters outside Latin-1, such as `"a: *日本"`,
   an alias at a wrong position, such as `"a: &x 1\n*x\nk: 2"`, and a key after a flow
   collection with an empty value, such as `"{a}\nb: 1"`. Code that rescues `ArgumentError`
