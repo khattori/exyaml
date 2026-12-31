@@ -57,12 +57,15 @@ such as `{a: null}`, or write the collection directly after the key, such as `k:
 
 If the whole input is a flow collection, such as a large JSON document, the time to load it
 grows with about the square of its size, even if it has line breaks: 50 KB can take more than
-a second, and 100 KB about four times as long. A flow collection after `- ` is slow, too, but
-one after a key on the same line, such as `key: [1, 2]`, is not.
-([#96](https://github.com/khattori/exyaml/issues/96))
+a second, and 100 KB about four times as long. A flow collection at the start of a line can
+turn out to be a key, and until that is known, the parser goes through everything it has read
+again and again. ([#96](https://github.com/khattori/exyaml/issues/96))
 
-If the input is JSON, write `--- ` before it. The result is the same, and it is loaded much
-faster:
+A flow collection after `- `, or on the line after `key:`, is slow for the same reason. One on
+the same line as its key, such as `key: [1, 2]`, is not.
+
+If the input is JSON, write `--- ` before it, on the same line as the first `[` or `{`. Valid
+JSON gives the same result, and is loaded much faster:
 
 ```elixir
 iex> json = ~s([{"id": 1, "tags": ["a", "b"]}])
@@ -70,8 +73,13 @@ iex> Exyaml.loads("--- " <> json)
 [%{"id" => 1, "tags" => ["a", "b"]}]
 ```
 
-Some other inputs with many brackets, aliases or tags on one line are slow for the same
-reason. Limit the size of input that you do not trust before you load it.
+For a file, use `Exyaml.loads("--- " <> File.read!(path))` instead of `Exyaml.load(path)`. If
+the JSON is not valid, the message and position of the error can be different from those
+without `--- `.
+
+Deeply nested collections are slow even with `--- `, and so are some other inputs with many
+brackets, aliases or tags on one line. Limit the size of input that you do not trust before
+you load it.
 
 ### Some syntax errors are not raised as `ParseError`
 
