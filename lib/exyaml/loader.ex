@@ -71,15 +71,18 @@ defmodule Exyaml.Loader do
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{\]},:#\r\n])?)/
 
-  # 付ける値がない可能性のある、タグとアンカー（行の始めと、引用符や括弧、エイリアスの後）
-  # 「"' !a" !b」のように、引用符の中の「!」に続けて本当のタグがあることもあるため、先読みにする
-  @re_property_spot ~r/(?:^[ \t]*+|["'\]}][ \t]*+|\*[^\s,\[\]{}]++[ \t]++)(?=(&[^\s,\[\]{}]*+|!(?:<[^>\s]*+>|[^\s,\[\]{}]*+)))/
+  # 空白や「,」「[」「]」「{」「}」で区切られた、1続きの文字列
+  # 長い行でも時間がかからないように、途中からは一致しないようにする
+  @re_word ~r/(?<![^\s,\[\]{}])[^\s,\[\]{}]++/
+
+  # 行の始めにある「!<…>」。「,」などを含むこともある
+  @re_leading_verbatim_tag ~r/^[ \t]*+!<[^>\s]*+>/
 
   # 行の始めにタグやアンカーがあれば、それらの後に、コメント以外の何かが続く行
   @re_leading_node ~r/^[ \t]*+(?:(?:&[^\s,\[\]{}]*+|!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))[ \t]*+)*+[^\s#]/
 
-  # タグやアンカーが前にある可能性のあるエイリアス（行の始めと、タグやアンカーの後）と、その後の「:」
-  @re_alias_spot ~r/(?:^[ \t]*+|(?<![^\s,\[\]{}:])(?:&[^\s,\[\]{}]*+|!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))[ \t]++)(?=(\*[^\s,\[\]{}]++)[ \t]*+(:(?!\S))?)/
+  # エイリアスのキーで始まる行
+  @re_leading_alias_key ~r/^[ \t]*+\*[^\s,\[\]{}]++[ \t]*+:(?!\S)/
 
   # 空白だけの行と、コメントだけの行の、始まりの空白。入力の先頭には、BOMがあってもよい
   # 長い行でも時間がかからないように、行全体が正しい文字列かを調べるuを付けず、BOMはバイトで書く
@@ -525,57 +528,114 @@ defmodule Exyaml.Loader do
     end
   end
 
-  # 時間がかからないように調べる、疑わしい位置
-  # {終わりの位置, 順番, 種類, 始まりの位置, 行の始めにあり、後に続くものがあるかどうか}
+  #
+  # 時間がかからないように調べる、疑わしい位置。{位置, 順番, 種類, 行の始めにあるかどうか}
+  #
+  # 1続きの文字列には、最後にしかタグ、アンカー、エイリアスがないため、終わりの位置だけを調べる
+  #
   defp property_spots(data) do
     if String.contains?(data, ["!", "&", "*"]) do
       indent = byte_size(data) - byte_size(String.trim_leading(data))
-      leading? = Regex.match?(@re_leading_node, data)
+      verbatim? = String.contains?(data, "!<")
 
-      properties =
-        for [_, {pos, length}] <- Regex.scan(@re_property_spot, data, return: :index),
-            do: {pos + length, 0, :property, pos, pos <= indent and leading?}
+      # 「,」などを含む「!<…>」は、1続きの文字列にならない
+      leading_stop =
+        case Regex.run(@re_leading_verbatim_tag, data, return: :index) do
+          [{0, length}] -> length
+          nil -> nil
+        end
 
-      aliases =
-        for [_, {pos, length} | colon] <- Regex.scan(@re_alias_spot, data, return: :index),
-            do: {pos + length, 0, :alias, pos, pos <= indent and colon != []}
-
-      properties ++ aliases
+      for [{pos, length}] <- Regex.scan(@re_word, data, return: :index),
+          word = binary_part(data, pos, length),
+          stop <- word_stops(data, pos, word, verbatim?),
+          do: {stop, 0, :check, pos <= indent or stop == leading_stop}
     else
       []
     end
   end
 
+  # 「!<…>」は、すぐ後に別の文字が続くこともある
+  defp word_stops(data, pos, word, verbatim?) do
+    tag_end = if verbatim?, do: :binary.match(word, ">"), else: :nomatch
+    word_end = pos + byte_size(word)
+
+    case tag_end do
+      {offset, 1} -> Enum.uniq([pos + offset + 1, word_end])
+      :nomatch -> if suspicious?(data, pos, word), do: [word_end], else: []
+    end
+  end
+
+  # 「- 」や「,」などのすぐ後にあれば、必ず正しい位置なので、調べない
+  defp suspicious?(data, pos, <<char, _rest::binary>>) when char in ~c"!&*",
+    do: not after_indicator?(data, pos - 1)
+
+  # 引用符で終わる値やキーのすぐ後にあることもある
+  defp suspicious?(_data, _pos, word),
+    do: String.contains?(word, ["\"", "'"]) and String.contains?(word, ["!", "&", "*"])
+
+  defp after_indicator?(_data, -1), do: false
+
+  defp after_indicator?(data, pos) do
+    case :binary.at(data, pos) do
+      char when char in ~c" \t" -> after_indicator?(data, pos - 1)
+      char when char in ~c",[{" -> true
+      char when char in ~c"-?" -> pos == 0 or :binary.at(data, pos - 1) in ~c" \t"
+      # 「*x:」などの「:」は、名前の一部になる
+      ?: -> word_start(data, pos) not in ~c"!&*"
+      _ -> false
+    end
+  end
+
+  # posを含む、1続きの文字列の最初の文字
+  defp word_start(data, pos) do
+    if pos == 0 or :binary.at(data, pos - 1) in ~c" \t,[]{}",
+      do: :binary.at(data, pos),
+      else: word_start(data, pos - 1)
+  end
+
   defp find_misplaced(_parser, _data, []), do: nil
 
   defp find_misplaced(parser, data, spots) do
+    leading_node? = Regex.match?(@re_leading_node, data)
+    leading_alias_key? = Regex.match?(@re_leading_alias_key, data)
+    {last_stop, _, _, _} = List.last(spots)
+
     # アンカーは、feed_anchors/3と同じように、その後の文字の前で処理する
     # 同じ位置なら、調べた後に処理する
-    {last_stop, _, _, _, _} = Enum.max(spots)
-
     moves =
       for [_anchor, {pos, length}, {next, _}] <- Regex.scan(@re_anchor, data, return: :index),
           next < last_stop,
-          do: {next, 1, :move, pos, length}
+          do: {next, 1, :move, binary_part(data, pos, length)}
 
-    # startは、次に入力する位置
-    Enum.reduce_while(Enum.sort(moves ++ spots), {parser, 0}, fn
-      {stop, _order, kind, pos, detail}, {parser, start} ->
+    # startは、次に入力する位置。checkedは、最後に調べたトークンの位置
+    Enum.reduce_while(Enum.sort(moves ++ spots), {parser, 0, nil}, fn
+      {stop, _order, kind, detail}, {parser, start, checked} ->
         text = binary_part(data, start, stop - start)
         {:continue, parser} = :yamerl_constr.next_chunk(parser, text, false)
 
         if kind == :move do
-          {:cont, {move_anchor(parser, binary_part(data, pos, detail)), stop}}
+          {:cont, {move_anchor(parser, detail), stop, checked}}
         else
-          case check_spot(parser, kind, binary_part(data, pos, stop - pos), detail) do
-            nil -> {:cont, {parser, stop}}
-            error -> {:halt, error}
-          end
+          {fed_parser, tokens} = newest_tokens(parser)
+          position = tokens != [] and token_position(hd(tokens))
+
+          # キーなら、行の始めの、タグやアンカーかエイリアスの後に続くものがある
+          key? =
+            detail and
+              if(match?([{:yamerl_alias, _, _, _} | _], tokens),
+                do: leading_alias_key?,
+                else: leading_node?
+              )
+
+          error =
+            if position not in [false, checked], do: misplaced(tokens, fed_parser, detail, key?)
+
+          if error, do: {:halt, error}, else: {:cont, {parser, stop, position || checked}}
         end
     end)
     |> case do
-      {message, token} when is_binary(message) -> {message, token}
-      _parser -> nil
+      {message, token} -> {message, token}
+      _not_found -> nil
     end
   rescue
     # 本来の処理の結果に任せる
@@ -584,38 +644,86 @@ defmodule Exyaml.Loader do
     {:yamerl_exception, _errors} -> nil
   end
 
-  defp check_spot(parser, kind, text, leading?) do
-    # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
+  #
+  # 最後のトークンが、今の行のタグ、アンカー、エイリアスなら、トークンを新しい順に返す
+  # 末尾の数文字を処理させたパーサーも返す
+  #
+  defp newest_tokens(parser) do
     parser = feed_spaces(parser)
-    misplaced(kind, last_token(parser, text), parser, leading?)
+    yamerl_parser(line: line, tokens: queued, last_token: last) = parser
+    yamerl_parser(last_tag: tag, last_anchor: anchor) = parser
+
+    # タグとアンカーは、付ける値を待つものとして、トークンの並びから外されていることもある
+    # エイリアスは、待っているタグやアンカーを残したまま出力される
+    emitted =
+      [tag, anchor, last]
+      |> Enum.filter(&is_tuple/1)
+      |> Enum.sort_by(&token_position/1, :desc)
+
+    tokens =
+      case queued do
+        [] -> emitted
+        [newest | older] -> [newest | Stream.concat(older, emitted) |> Enum.take(4)]
+      end
+
+    if match?(
+         [{name, ^line, _, _} | _] when name in [:yamerl_tag, :yamerl_anchor, :yamerl_alias],
+         tokens
+       ),
+       do: {parser, tokens},
+       else: {parser, []}
   rescue
     # 文字列の中の「!」などでは、空白を補うとエラーになることもある。残りの位置は調べる
-    _error -> nil
+    _error -> {parser, []}
   catch
-    {:yamerl_exception, _errors} -> nil
-  end
-
-  # 終わった値のすぐ後のタグやアンカー
-  # leading?は、行の始めにあり、後に何か続くかどうか
-  defp misplaced(:property, {token, [], previous}, parser, leading?) when is_tuple(previous) do
-    if (value_end?(previous) or elem(previous, 0) == :yamerl_alias) and
-         not new_key?(parser, token, previous, leading?) and
-         not missing_space?(parser, previous),
-       do: {"Unexpected #{property_name(token)} after a value", token}
+    {:yamerl_exception, _errors} -> {parser, []}
   end
 
   # エイリアスのすぐ前のタグやアンカー
-  # leading?は、行の始めにあり、後に「:」が続くかどうか。ブロック形式なら、前の行のタグやアンカーは、
-  # エイリアスで始まるマップのものかもしれない
-  defp misplaced(:alias, {token, [_ | _] = properties, _previous}, parser, leading?) do
-    property = properties |> Enum.filter(&same_entry?(parser, &1)) |> List.last()
+  # ブロック形式なら、前の行のタグやアンカーは、エイリアスのキーで始まるマップのものかもしれない
+  defp misplaced([{:yamerl_alias, _, col, name} = token | older], parser, leading?, key?) do
+    block? = not in_flow_collection?(parser)
 
-    if property != nil and not (leading? and not in_flow_collection?(parser)) and
-         not missing_space?(parser, token),
-       do: {"Unexpected #{property_name(property)} before alias \"#{elem(token, 3)}\"", property}
+    property =
+      older
+      |> Enum.take_while(&property?/1)
+      |> Enum.filter(&same_entry?(parser, &1))
+      |> List.last()
+
+    cond do
+      property == nil or missing_space?(parser, token) ->
+        nil
+
+      block? and leading? and key? ->
+        nil
+
+      # キーと同じ深さなら、前の行のタグやアンカーは正しく、エイリアスのほうが誤っている
+      block? and leading? and col <= bcoll(get_parser_collection(parser), :indent) ->
+        {"Unexpected alias \"#{name}\"", token}
+
+      true ->
+        {"Unexpected #{property_name(property)} before alias \"#{name}\"", property}
+    end
   end
 
-  defp misplaced(_kind, _token, _parser, _leading?), do: nil
+  # 終わった値のすぐ後のタグやアンカー
+  defp misplaced([property, previous | older], parser, _leading?, key?) do
+    cond do
+      not (value_end?(previous) or match?({:yamerl_alias, _, _, _}, previous)) -> nil
+      new_key?(parser, property, previous, key?) or missing_space?(parser, previous) -> nil
+      # 前の値とエイリアスの間に区切りがなければ、そのエラーに任せる
+      adjacent_alias?(parser, previous, List.first(older)) -> nil
+      true -> {"Unexpected #{property_name(property)} after a value", property}
+    end
+  end
+
+  defp misplaced(_tokens, _parser, _leading?, _key?), do: nil
+
+  # 同じ行にある値のすぐ後のエイリアスかどうか
+  defp adjacent_alias?(parser, {:yamerl_alias, line, _, _}, previous) when is_tuple(previous),
+    do: value_end?(previous) and elem(previous, 1) == line and same_entry?(parser, previous)
+
+  defp adjacent_alias?(_parser, _token, _previous), do: false
 
   # 「{」の中では、「,」のトークンがないため、前の値のタグやアンカーではないかどうかを調べる
   # 「,」の後なら、キーの候補の始まりが、今の要素の始まりになる
@@ -658,52 +766,7 @@ defmodule Exyaml.Loader do
 
   defp property?(token), do: is_tuple(token) and elem(token, 0) in [:yamerl_tag, :yamerl_anchor]
 
-  #
-  # 入力の最後のtextが、タグ、アンカー、エイリアスなら、そのトークンと、その前に続くタグとアンカー
-  # （新しい順）と、その前のトークン。文字列やコメントの中などで、トークンがなければnil
-  #
-  defp last_token(parser, text) do
-    yamerl_parser(line: line, col: col, tokens: tokens) = parser
-    emitted = emitted_tokens(parser, text)
-    [token | older] = if tokens == [], do: emitted, else: tokens
-    # 残っている文字は、すべて補った空白
-    column = col + length(get_parser_chars(parser)) - length(String.to_charlist(text))
-
-    if match?({_, ^line, ^column, _}, token) and elem(token, 0) == token_name(text) do
-      {properties, older} = Enum.split_while(older, &property?/1)
-
-      if older == [] and tokens != [] do
-        {waiting, older} = Enum.split_while(emitted, &property?/1)
-        {token, properties ++ waiting, List.first(older)}
-      else
-        {token, properties, List.first(older)}
-      end
-    end
-  end
-
-  # 出力を待つトークンより前のトークン（新しい順）
-  # タグとアンカーは、付ける値を待つものとして、トークンの並びから外されていることもある
-  defp emitted_tokens(parser, text) do
-    yamerl_parser(last_token: last, last_tag: tag, last_anchor: anchor) = parser
-
-    waiting =
-      [tag, anchor]
-      |> Enum.filter(&is_tuple/1)
-      |> Enum.sort_by(&token_position/1, :desc)
-
-    if match?({:yamerl_alias, _, _, _}, last) and String.starts_with?(text, "*") do
-      # エイリアスは、待っているタグやアンカーを残したまま出力される
-      [last | waiting]
-    else
-      waiting ++ [last]
-    end
-  end
-
   defp token_position(token), do: {original_line(elem(token, 1)), elem(token, 2)}
-
-  defp token_name("!" <> _), do: :yamerl_tag
-  defp token_name("&" <> _), do: :yamerl_anchor
-  defp token_name("*" <> _), do: :yamerl_alias
 
   # アンカーの後の、@re_anchorの「次の文字」の前まで、関数feedで入力し、残りの入力とともに返す
   defp feed_anchors(parser, data, feed) do

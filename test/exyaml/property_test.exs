@@ -20,6 +20,10 @@ defmodule Exyaml.PropertyTest do
       {"- 'b' &y !!str\n- 1", "Unexpected anchor \"y\" after a value: line 1, col 7"},
       {"- \"' !b\" !!str\n- 1", "Unexpected tag after a value: line 1, col 10"},
       {"- '[] &b' &y\n- 1", "Unexpected anchor \"y\" after a value: line 1, col 11"},
+      {"- ['b'&y , 1]", "Unexpected anchor \"y\" after a value: line 1, col 7"},
+      {"  - 1\n&x", "Unexpected anchor \"x\" after a value: line 2, col 1"},
+      {"{'b' !<tag:yaml.org,2002:str>: 1}", "Unexpected tag after a value: line 1, col 6"},
+      {"- &x: 1\n- {*x: &y , b: 2}", "Unexpected anchor \"y\" after a value: line 2, col 8"},
       {"- 'b' &\n- 1", "Unexpected anchor \"\" after a value: line 1, col 7"},
       {"- [1] !!str\n- 2", "Unexpected tag after a value: line 1, col 7"},
       {"- {a: 1} &y\n- 2", "Unexpected anchor \"y\" after a value: line 1, col 10"},
@@ -78,9 +82,32 @@ defmodule Exyaml.PropertyTest do
     ])
   end
 
+  test "a misplaced alias is reported instead of the tag or anchor near it" do
+    assert_errors([
+      {"a: &x 1\nb: &y\n*x\n", "Unexpected alias \"x\": line 3, col 1"},
+      {"a: &x 1\nb: &y\n*x\nc: 2", "Unexpected alias \"x\": line 3, col 1"},
+      {"- &x 1\n- !!str\n*x\n", "Unexpected alias \"x\": line 3, col 1"},
+      {"- &x 1\n- 'a' *x &y", "Unexpected alias \"x\": line 2, col 7"},
+      {"- &x 1\n- [['a'] *x !!str ]", "Unexpected alias \"x\": line 2, col 10"},
+      {"- &x 1\n- ['a', *x &y ]", "Unexpected anchor \"y\" after a value: line 2, col 12"}
+    ])
+  end
+
+  # 長さの2乗の時間がかかると、数秒から数十秒になる
+  test "long lines without spaces are checked quickly" do
+    for text <- ["a*b&c'!d", "'!", "*b", ":!"] do
+      string = String.duplicate(text, div(160_000, byte_size(text)))
+      task = Task.async(fn -> Exyaml.loads("k: \"#{string}\"") end)
+      assert {:ok, loaded} = Task.yield(task, 3000) || Task.shutdown(task, :brutal_kill)
+      assert loaded == %{"k" => string}
+    end
+  end
+
   test "tags and anchors in the right places are loaded" do
     for {yaml, loaded} <- [
           {"a: 'b'\n!!str 1: 2", %{"a" => "b", "1" => 2}},
+          {"a: 'b'\n!<tag:yaml.org,2002:str> 1: 2", %{"a" => "b", "1" => 2}},
+          {"a: 'b'\n&y \"c &d e\": *y", %{"a" => "b", "c &d e" => "c &d e"}},
           {"a: 'b'\n&y c: *y", %{"a" => "b", "c" => "c"}},
           {"a: 'b'\n&y !!str 1: *y", %{"a" => "b", "1" => "1"}},
           {"a:\n  b: [1]\n  &y c: 1\n!!str 2: *y", %{"a" => %{"b" => [1], "c" => 1}, "2" => "c"}},
@@ -93,6 +120,7 @@ defmodule Exyaml.PropertyTest do
           {"- &x 1\n- !!map\n  *x : 2", [1, %{1 => 2}]},
           {"- &x 1\n- a: !!str\n  *x : 2", [1, %{"a" => "", 1 => 2}]},
           {"- !!str\n- &x\n- *x", ["", nil, nil]},
+          {"    t\na: &x", %{"t a" => nil}},
           {"- &x 1\n- {k: &y ,\n  *x }", [1, %{"k" => nil, 1 => nil}]},
           {"- &x 1\n- {k: !!str ,\n  *x\n  : 2}", [1, %{"k" => "", 1 => 2}]},
           {"- &x 1\n- {k: !!str , *x : 2}", [1, %{"k" => "", 1 => 2}]},
