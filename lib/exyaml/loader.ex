@@ -137,7 +137,7 @@ defmodule Exyaml.Loader do
   # lineは、パーサーに最初に渡す行の、入力の先頭から数えた行番号
   defp new_parser(source, copies, line) do
     parser = :yamerl_constr.new(source, @parser_options)
-    state = %{names: %{}, copies: copies, flow_depth: 0, prev: nil}
+    state = %{names: %{}, copies: copies, flow_depth: 0, prev: nil, last: nil}
     # パーサーがトークンを渡す関数
     token_fun = parser |> yamerl_parser(:token_fun) |> number_anchors(state)
     yamerl_parser(parser, line: line, token_fun: token_fun)
@@ -153,6 +153,8 @@ defmodule Exyaml.Loader do
   #
   # namesは、名前ごとの、最後のアンカーの番号。copiesは、エイリアスで複製できる値の数の残り
   # flow_depthは、「{」や「[」の深さ
+  # lastは、アンカーを除く直前のトークンが、エイリアスなら{:alias, 名前}、ほかの値の終わりなら
+  # :value（check_adjacent_value/2）
   # prevは、アンカーを除く直前のトークンが次のどれかなら、その種類と位置
   #
   #   :key         マップのキーの印
@@ -180,13 +182,15 @@ defmodule Exyaml.Loader do
       {:yamerl_alias, line, col, name} = token ->
         check_nested_key(token, state.prev)
         numbered = {name, state.names[name]}
-        state = %{state | prev: nil}
+        last = state.last
+        state = %{state | prev: nil, last: {:alias, name}}
 
         # 登録済みのアンカーの値。まだ終わっていないコレクションは含まれない
         anchors = :get_constr |> fun.() |> yamerl_constr(:anchors)
 
         case :dict.find(numbered, anchors) do
           {:ok, node} ->
+            check_adjacent_value(token, last)
             copies = subtract_values(node, state.copies)
 
             if copies < 0,
@@ -209,10 +213,12 @@ defmodule Exyaml.Loader do
 
       token when is_tuple(token) ->
         check_nested_key(token, state.prev)
+        check_adjacent_value(token, state.last)
 
         state = %{
           state
           | prev: position(token, state),
+            last: if(value_end?(token), do: :value),
             flow_depth: state.flow_depth + flow_change(token)
         }
 
@@ -242,6 +248,27 @@ defmodule Exyaml.Loader do
   rescue
     ArgumentError -> raise Exyaml.ParseError, message: message, line: line, col: col
   end
+
+  #
+  # エイリアスの前後に、「,」などの区切りなしで別の値が並んでいたら、エラーにする
+  #
+  # yamerl 0.10.0は、エイリアス以外の値だけを調べるため、「[*x *x]」などでは値が1つ消える
+  #
+  defp check_adjacent_value({:yamerl_alias, line, col, name}, last) when last != nil do
+    raise Exyaml.ParseError, message: "Unexpected alias \"#{name}\"", line: line, col: col
+  end
+
+  defp check_adjacent_value(token, {:alias, name})
+       when elem(token, 0) in [:yamerl_scalar, :yamerl_collection_start] do
+    raise Exyaml.ParseError,
+      message: "Unexpected value after alias \"#{name}\"",
+      line: elem(token, 1),
+      col: elem(token, 2)
+  end
+
+  defp check_adjacent_value(_token, _last), do: :ok
+
+  defp value_end?(token), do: elem(token, 0) in [:yamerl_scalar, :yamerl_collection_end]
 
   # フロー形式の「[? : 1]」なら正しい。「? 」のない空のキーは、「:」と同じ位置になる
   defp position(
