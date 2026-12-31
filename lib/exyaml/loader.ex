@@ -104,6 +104,9 @@ defmodule Exyaml.Loader do
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
+  # 複数行にわたるキーに対する、yamerl 0.10.0の警告
+  @multi_line_key_warning ~c"An implicit key must not span several lines"
+
   @nested_key_message ~s(Unsupported or wrongly indented "? " after another "? ")
   @empty_nested_key_message ~s(Unsupported ":" directly after "? ")
 
@@ -728,7 +731,7 @@ defmodule Exyaml.Loader do
     Enum.reduce_while(Enum.sort(moves ++ spots), {parser, 0, nil}, fn
       {stop, _order, kind, detail}, {parser, start, checked} ->
         text = binary_part(data, start, stop - start)
-        {:continue, parser} = :yamerl_constr.next_chunk(parser, text, false)
+        parser = try_text(parser, text)
 
         if kind == :move do
           {:cont, {move_anchor(parser, detail), stop, checked}}
@@ -916,6 +919,7 @@ defmodule Exyaml.Loader do
   #
   defp move_anchor(parser, between) do
     {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    new_parser = check_warnings(parser, new_parser, @spaces)
     [line: line, column: col] = get_parser_pos(new_parser)
     # 残っている文字は、すべて補った空白
     end_col = col + length(get_parser_chars(new_parser)) - byte_size(@spaces)
@@ -1044,18 +1048,21 @@ defmodule Exyaml.Loader do
   # 1行を、feed_line/3と同じように試しに読ませる
   # yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続ける
   defp try_line(parser, data) do
-    feed = fn parser, data ->
-      {:continue, parser} = :yamerl_constr.next_chunk(parser, data, false)
-      parser
-    end
-
-    {parser, rest} = feed_anchors(parser, data, feed)
-    feed.(parser, rest <> @flush)
+    {parser, rest} = feed_anchors(parser, data, &try_text/2)
+    # 警告は、end_implicit_key/2で調べるために残す
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, rest <> @flush, false)
+    parser
   rescue
     _error in [ArgumentError, FunctionClauseError] -> :crash
     _error -> :error
   catch
     {:yamerl_exception, _errors} -> :error
+  end
+
+  # 試しに読ませる。警告は、本来の処理で調べるので、ここでは消す（check_warnings/3）
+  defp try_text(parser, text) do
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, text, false)
+    yamerl_parser(parser, errors: [])
   end
 
   # 1行を試しに読ませた結果、その行の深さのマップに、値のないキーより後のキーができたかどうか
@@ -1100,7 +1107,7 @@ defmodule Exyaml.Loader do
          :crash <- try_line(parser, data),
          [line: line, column: _col] = get_parser_pos(new_parser),
          new_parser =
-           yamerl_parser(new_parser,
+           yamerl_parser(check_warnings(parser, new_parser, ""),
              ik_stack: [impl_key(key, possible: false) | rest],
              # 補った改行の分だけ、エラーの位置がずれないようにする
              line: line - String.length(@flush)
@@ -1197,11 +1204,12 @@ defmodule Exyaml.Loader do
 
   # yamerlが処理せずに待っている末尾の数文字を、空白を補って処理させる。残る文字は、すべて補った空白
   defp feed_spaces(parser) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
-    yamerl_parser(col: col, chars_idx: chars_idx) = parser
+    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    new_parser = check_warnings(parser, new_parser, @spaces)
+    yamerl_parser(col: col, chars_idx: chars_idx) = new_parser
 
     # 補った空白の分だけ、位置を戻す
-    yamerl_parser(parser,
+    yamerl_parser(new_parser,
       col: col - byte_size(@spaces),
       chars_idx: chars_idx - byte_size(@spaces)
     )
@@ -1288,14 +1296,21 @@ defmodule Exyaml.Loader do
         #
         # doc が nil以外の場合、docと新しい状態のパーサを返す
         #
-        {:continue, new_parser} -> {doc, new_parser}
+        {:continue, new_parser} ->
+          {doc, check_warnings(parser, new_parser, data)}
+
         #
         # doc が nilの場合、最後の入力として、解析結果と、複製できる値の数の残りを返す
         #
-        [copies | result_doc] -> {result_doc, copies}
+        [copies | result_doc] ->
+          # 新しいパーサーは返らないので、最後の数文字で見つかる警告は、試して調べる
+          check_multi_line_keys(parser, data)
+          {result_doc, copies}
       end
     rescue
       FunctionClauseError ->
+        # 先に複数行のキーがあれば、それを示す。ほかのエラーでも同じ
+        check_multi_line_keys(parser, data)
         #
         # 入力に不正な文字が含まれていた場合、
         # next_chunk()呼び出し内部で FunctionClauseError が発生する
@@ -1304,6 +1319,7 @@ defmodule Exyaml.Loader do
         raise Exyaml.ParseError, message: "Invalid character found", line: line
 
       ArgumentError ->
+        check_multi_line_keys(parser, data)
         #
         # 「{a}」のように空の値を含むフロー形式のコレクションの後にキーがあると、
         # yamerl 0.10.0は、キーの印を入れる位置を誤り、ArgumentError が発生する
@@ -1317,6 +1333,7 @@ defmodule Exyaml.Loader do
         raise Exyaml.ParseError, message: "Unexpected or unsupported text", line: line, col: col
 
       ErlangError ->
+        check_multi_line_keys(parser, data)
         #
         # 「\x0g」のように、エスケープの中に16進数ではない文字があると、
         # yamerl 0.10.0は、どの条件にも当てはまらず、if_clause のエラーになる
@@ -1327,8 +1344,87 @@ defmodule Exyaml.Loader do
         raise_escape_error(line, col - 1)
     catch
       {:yamerl_exception, errors} ->
+        check_multi_line_keys(parser, data)
         errors |> first_error() |> raise_parse_error()
     end
+  end
+
+  #
+  # parserにdataを与えた後のnew_parserの警告を調べ、エラーにするべきものがなければ、空にして返す
+  #
+  # 警告は、記録される直前のパーサーがないと、正しく調べられない。後に残さないように、
+  # 与えた結果のパーサーを使い続けるところでは、必ず呼び出す
+  #
+  defp check_warnings(parser, new_parser, data) do
+    # 1行ずつでは分からないこともあるので、エラーにする前に、1文字ずつ試して確かめる
+    if multi_line_key(parser, new_parser), do: check_multi_line_keys(parser, data)
+    yamerl_parser(new_parser, errors: [])
+  end
+
+  #
+  # 「? 」のないキーが複数行にわたっていれば、エラーにする
+  #
+  # yamerl 0.10.0は、警告を記録するだけで、キーとして受け入れる
+  #
+  # 1文字ずつ与えて、警告が増える直前のパーサーで調べる
+  # 入力の終わりで処理される文字が残っていることもあるため、改行を続ける
+  #
+  defp check_multi_line_keys(parser, data) do
+    Enum.reduce_while(String.codepoints(data <> @flush), parser, fn char, parser ->
+      with {:ok, new_parser} <- feed_char(parser, char),
+           nil <- multi_line_key(parser, new_parser) do
+        {:cont, yamerl_parser(new_parser, errors: [])}
+      else
+        :error ->
+          {:halt, parser}
+
+        {line, col} ->
+          raise Exyaml.ParseError,
+            message: ~s(Key without "? " spans several lines),
+            line: line,
+            col: col
+      end
+    end)
+  end
+
+  # ほかのエラーになるときは、:errorを返す
+  defp feed_char(parser, char) do
+    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+    {:ok, new_parser}
+  rescue
+    _error -> :error
+  catch
+    {:yamerl_exception, _errors} -> :error
+  end
+
+  #
+  # new_parserの警告のうち、エラーにするべきキーの位置。なければnil
+  #
+  # YAML 1.2では、「{」の中のキーは複数行でもよい。入力を与える前のparserから、
+  # キーを直接含むコレクションを調べる。キーの始まりがまだ処理されていなければ、分からないので、
+  # 「{」の中ではないとみなす
+  #
+  defp multi_line_key(parser, new_parser) do
+    new_parser
+    |> yamerl_parser(:errors)
+    |> Enum.find_value(fn
+      # 名前は、1024文字を超えるキーの警告と同じなので、メッセージで見分ける
+      {_, _type, @multi_line_key_warning, line, col, :invalid_implicit_key, _token, _extra} ->
+        if not match?(fcoll(kind: :mapping), key_collection(parser, line, col)), do: {line, col}
+
+      _ ->
+        nil
+    end)
+  end
+
+  # 指定の位置で始まるキーを、直接含むコレクション
+  # ik_stackには、解析中のコレクションごとに、キーになりうる値の位置が並んでいる
+  defp key_collection(parser, line, col) do
+    yamerl_parser(parser, :ik_stack)
+    |> Enum.zip([get_parser_collection(parser) | get_parser_parents(parser)])
+    |> Enum.find_value(fn {key, coll} ->
+      if match?(impl_key(line: ^line, col: ^col), key), do: coll
+    end)
   end
 
   defp raise_escape_error(line, col),

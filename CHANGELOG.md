@@ -47,6 +47,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
   described under "Fixed". This includes inputs that were loaded as intended, such as
   `"-\ta: 1"`, `"a:\n \tb: 1"` and `"a: x\n\ty"`. Use spaces instead.
   ([#92](https://github.com/khattori/exyaml/issues/92))
+- A key without `? ` that spans several lines, which is not valid YAML except inside `{...}`,
+  raises `Exyaml.ParseError`, as described under "Fixed". If the key is intended, start it with
+  `? `, as in `"? name\n  age\n: 3"`, or write it on one line.
+  ([#100](https://github.com/khattori/exyaml/issues/100))
 
 ### Fixed
 
@@ -104,6 +108,11 @@ This file lists the changes that matter to users of Exyaml. While the version is
   only spaces and tabs, or a comment after them. For such lines in or directly after text with
   `|` or `>`, see the entry above about [#87](https://github.com/khattori/exyaml/issues/87).
   ([#92](https://github.com/khattori/exyaml/issues/92))
+- A key without `? ` that spans several lines raises `Exyaml.ParseError` with the position where
+  the key starts. Before, a missing `:` could go unnoticed: `"name\nage: 3"` was loaded as
+  `%{"name age" => 3}`. This also applies to keys in quotes, to `[...]` and `{...}` as keys, and
+  to pairs inside `[...]`, such as `"[a\n b: 1]"`. Keys inside `{...}` can still span several
+  lines. ([#100](https://github.com/khattori/exyaml/issues/100))
 
 ## 0.7.0 (2026-12-31)
 

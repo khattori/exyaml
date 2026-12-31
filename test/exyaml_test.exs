@@ -457,8 +457,8 @@ bar:
 
     for {yaml, message} <- [
           # an error and a warning
-          {"c: [1\nd: }\n",
-           "A mapping closing character is used to close a sequence collection: line 2, col 4"},
+          {"c: {1\nd: ]\n",
+           "A sequence closing character is used to close a mapping collection: line 2, col 4"},
           # the first of several errors
           {"]\n[", unmatched <> ": line 1, col 1"},
           {"a: 1\nb: ]\nc: ]\n", unmatched <> ": line 2, col 4"}

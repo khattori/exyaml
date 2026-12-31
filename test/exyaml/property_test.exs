@@ -120,7 +120,7 @@ defmodule Exyaml.PropertyTest do
           {"- &x 1\n- !!map\n  *x : 2", [1, %{1 => 2}]},
           {"- &x 1\n- a: !!str\n  *x : 2", [1, %{"a" => "", 1 => 2}]},
           {"- !!str\n- &x\n- *x", ["", nil, nil]},
-          {"    t\na: &x", %{"t a" => nil}},
+          {"? t\n  a\n: &x", %{"t a" => nil}},
           {"- &x 1\n- {k: &y ,\n  *x }", [1, %{"k" => nil, 1 => nil}]},
           {"- &x 1\n- {k: !!str ,\n  *x\n  : 2}", [1, %{"k" => "", 1 => 2}]},
           {"- &x 1\n- {k: !!str , *x : 2}", [1, %{"k" => "", 1 => 2}]},

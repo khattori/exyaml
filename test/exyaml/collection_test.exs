@@ -219,7 +219,7 @@ defmodule Exyaml.CollectionTest do
     test "is not changed if the line is a part of the value" do
       for {yaml, loaded} <- [
             {"!!str v\n&y !!null - b\n", "v &y !!null - b"},
-            {"- !!str v\n  !!str : 1\n", [%{"v !!str" => 1}]}
+            {"- !!str v\n  !!str x\n", ["v !!str x"]}
           ] do
         assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
       end
@@ -452,7 +452,7 @@ defmodule Exyaml.CollectionTest do
             {"? !!str 'a\nb: c'\n: 1\n", %{"a b: c" => 1}},
             {"? &x \"a\nb: c\"\n: *x\n", %{"a b: c" => "a b: c"}},
             {"? &x [a, &y\nb]\n: 1\n", %{["a", "b"] => 1}},
-            {"? [!!str\nb: c]\n: 1\n", %{[%{"b" => "c"}] => 1}},
+            {"? {!!str\nb: c}\n: 1\n", %{%{"b" => "c"} => 1}},
             {"? !!set\n  {b}\n: 1\n", %{MapSet.new(["b"]) => 1}},
             {"? !!seq\n- b\n: 1\n", %{["b"] => 1}},
             {"? !!seq\n[b]\n: 1\n", %{["b"] => 1}},
@@ -472,7 +472,6 @@ defmodule Exyaml.CollectionTest do
             {"? a\n: \nc: 1\n", %{"a" => nil, "c" => 1}},
             {"? a\n:\nc: 1\n", %{"a" => nil, "c" => 1}},
             {"k:\n  ? a\n  :\nc: 1\n", %{"k" => %{"a" => nil}, "c" => 1}},
-            {"? 'a\nb': 1\n", %{%{"a b" => 1} => nil}},
             {"? \"a\nb: c\"\n", %{"a b: c" => nil}},
             {"? a\n  b\n: 1\n", %{"a b" => 1}},
             {"? |\n  a\n  b: 1\n", %{"a\nb: 1\n" => nil}}
