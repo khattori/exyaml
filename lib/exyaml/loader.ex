@@ -13,6 +13,8 @@ defmodule Exyaml.Loader do
         {"yamerl_constr.hrl", [:yamerl_constr]}
       ],
       name <- names do
+    # yamerlの更新で項目の並びが変わったときに、このファイルもコンパイルし直す
+    @external_resource Path.join([:code.lib_dir(:yamerl), "include/internal", file])
     fields = Record.extract(name, from_lib: "yamerl/include/internal/" <> file)
 
     # 必要なのは項目の並びだけなので、既定値は使わない。Elixirで扱えない既定値もある
