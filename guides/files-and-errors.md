@@ -73,8 +73,8 @@ raised:
 | Invalid YAML, an unsupported tag, [too many values copied by aliases](limitations.md#aliases-can-copy-a-limited-number-of-values), or a file that is not in UTF-8 | `Exyaml.ParseError` |
 | A string that is not in UTF-8 | `IO.StreamError` |
 | Some invalid escapes in double-quoted text, such as `"\x0x"` | `UnicodeConversionError` or `ErlangError` |
-| A few other kinds of invalid YAML, as described in the [known limitations](limitations.md#some-syntax-errors-are-not-raised-as-parseerror) | `ArgumentError` or `FunctionClauseError` |
-| Valid YAML with [some flow collections that cannot be loaded](limitations.md#some-flow-collections-with-an-empty-value-cannot-be-loaded) | `ArgumentError` |
+| A number or boolean after a `%YAML 1.1` line without a following `---`, as described in the [known limitations](limitations.md#some-syntax-errors-are-not-raised-as-parseerror) | `FunctionClauseError` |
+| Valid YAML with [some flow collections that cannot be loaded](limitations.md#some-flow-collections-with-an-empty-value-cannot-be-loaded) | `Exyaml.ParseError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
 | The file cannot be opened, or a temporary file for the output cannot be created | `File.Error` |
 | The value cannot be dumped | `ArgumentError` for structs, usually `FunctionClauseError` for other values, including streams that are functions |
@@ -103,12 +103,11 @@ rescue
     IO.StreamError,
     UnicodeConversionError,
     ErlangError,
-    ArgumentError,
     FunctionClauseError
   ] ->
     {:error, Exception.message(error)}
 end
 ```
 
-The last four exceptions are needed because of a
+The last three exceptions are needed because of a
 [known limitation](limitations.md#some-syntax-errors-are-not-raised-as-parseerror).
