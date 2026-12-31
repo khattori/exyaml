@@ -61,21 +61,23 @@ a second, and 100 KB about four times as long. A flow collection at the start of
 turn out to be a key, and until that is known, the parser goes through everything it has read
 again and again. ([#96](https://github.com/khattori/exyaml/issues/96))
 
-A flow collection after `- `, or on the line after `key:`, is slow for the same reason. One on
-the same line as its key, such as `key: [1, 2]`, is not.
+A flow collection after `- ` or `? `, or on the line after `key:` or `---`, is slow for the
+same reason. One on the same line as its key, such as `key: [1, 2]`, is not.
 
-If the input is JSON, write `--- ` before it, on the same line as the first `[` or `{`. Valid
-JSON gives the same result, and is loaded much faster:
+If the input is JSON, remove the whitespace at its start, and write `--- ` before it, so that
+the first `[` or `{` is on the same line as `---`. Valid JSON is loaded correctly, and much
+faster:
 
 ```elixir
 iex> json = ~s([{"id": 1, "tags": ["a", "b"]}])
-iex> Exyaml.loads("--- " <> json)
+iex> Exyaml.loads("--- " <> String.trim_leading(json))
 [%{"id" => 1, "tags" => ["a", "b"]}]
 ```
 
-For a file, use `Exyaml.loads("--- " <> File.read!(path))` instead of `Exyaml.load(path)`. If
-the JSON is not valid, the message and position of the error can be different from those
-without `--- `.
+For a file, use `Exyaml.loads("--- " <> String.trim_leading(File.read!(path)))` instead of
+`Exyaml.load(path)`. Some errors are different, though: a file that is not in UTF-8 raises
+`IO.StreamError` instead of `Exyaml.ParseError`. If the JSON is not valid, the message and
+position can change, and line numbers do not count the lines removed from the start.
 
 Deeply nested collections are slow even with `--- `, and so are some other inputs with many
 brackets, aliases or tags on one line. Limit the size of input that you do not trust before
