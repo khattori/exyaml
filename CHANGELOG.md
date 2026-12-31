@@ -31,6 +31,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `UnicodeConversionError`, such as `"\U00110000"`, now raise `Exyaml.ParseError` with the
   position. Escapes that are loaded as text, such as `"\q"`, do not change.
   ([#42](https://github.com/khattori/exyaml/issues/42))
+- The result changes for some documents that have a line with only spaces and tabs, or a
+  comment after them, as described under "Fixed". `load_all` and `loads_all` also no longer
+  return an additional `nil` for such a line outside a document, for example after `...`.
+  ([#87](https://github.com/khattori/exyaml/issues/87))
 
 ### Fixed
 
@@ -57,6 +61,14 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - An unknown directive whose name has characters outside Latin-1, such as `%日本`, is ignored
   like other unknown directives, instead of raising `ArgumentError`.
   ([#49](https://github.com/khattori/exyaml/issues/49))
+- A line that has only spaces and tabs, or a comment after them, no longer affects the lines
+  after it. For example, `"a:\n\t\n  b: 1"` is loaded as `%{"a" => %{"b" => 1}}` instead of
+  `%{"a" => nil, " b" => 1}`, and `"a: 'x'\n\t\nb: 2"` is loaded instead of raising an error.
+  Tabs in text, such as text after `|`, do not change. In or directly after text with `|` or
+  `>`, such a line is not valid YAML if it has fewer spaces before the tab than the text, and
+  always raises `Exyaml.ParseError` with the position. Before, `"a:\n  b: |\n    x\n\t\n  c: 1"`
+  was loaded as `%{"a" => %{"b" => "x\n"}, " c" => 1}`.
+  ([#87](https://github.com/khattori/exyaml/issues/87))
 
 ## 0.7.0 (2026-12-31)
 
