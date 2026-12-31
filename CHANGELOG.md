@@ -58,6 +58,11 @@ This file lists the changes that matter to users of Exyaml. While the version is
   The same applies to a value on the line after `-` or `?`, as in `"k:\n  -\n  b\nc: 1"`.
   Lists with `- ` and text with `|` or `>` can still start at the same column as the key.
   ([#102](https://github.com/khattori/exyaml/issues/102))
+- Content after a directive such as `%YAML 1.2` without a `---` line between them, which is not
+  valid YAML, raises `Exyaml.ParseError`. This includes inputs that were loaded as intended, such
+  as `"%YAML 1.2\na: 1"`. Add a `---` line after the directives. Code that rescues
+  `FunctionClauseError` for `%YAML 1.1` has to rescue `Exyaml.ParseError`.
+  ([#48](https://github.com/khattori/exyaml/issues/48))
 
 ### Fixed
 
@@ -125,6 +130,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   the value, also if another key follows. Before, a missing `:` could go unnoticed:
   `"a:\nb\nc: 1"` was loaded as `%{"a" => "b", "c" => 1}`.
   ([#102](https://github.com/khattori/exyaml/issues/102))
+- A number or boolean after `%YAML 1.1` without a `---` line, as in `"%YAML 1.1\na: 1"`, raises
+  `Exyaml.ParseError` with the position of the content instead of `FunctionClauseError`.
+  ([#48](https://github.com/khattori/exyaml/issues/48))
 
 ## 0.7.0 (2026-12-31)
 

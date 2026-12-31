@@ -35,7 +35,7 @@ defmodule Exyaml.Loader do
   # - 終わった後に上記以外も開始となる
   # ---
   #
-  @re_document_sep ~r/^---\s/
+  @re_document_sep ~r/^---(?:\s|\z)/
   @re_document_end ~r/^\.\.\.\s*\n/
 
   #
@@ -104,6 +104,13 @@ defmodule Exyaml.Loader do
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
+  # ディレクティブのトークン
+  @directive_tokens [
+    :yamerl_yaml_directive,
+    :yamerl_tag_directive,
+    :yamerl_reserved_directive
+  ]
+
   # 「:」で始まる行
   @re_value_line ~r/^ *+:(?:\s|$)/
 
@@ -160,7 +167,17 @@ defmodule Exyaml.Loader do
   # lineは、パーサーに最初に渡す行の、入力の先頭から数えた行番号
   defp new_parser(source, copies, line) do
     parser = :yamerl_constr.new(source, @parser_options)
-    state = %{names: %{}, copies: copies, flow_depth: 0, prev: nil, last: nil, tab: nil}
+
+    state = %{
+      names: %{},
+      copies: copies,
+      flow_depth: 0,
+      prev: nil,
+      last: nil,
+      tab: nil,
+      directive?: false
+    }
+
     # パーサーがトークンを渡す関数
     token_fun = parser |> yamerl_parser(:token_fun) |> number_anchors(state)
     yamerl_parser(parser, line: line, token_fun: token_fun)
@@ -179,6 +196,7 @@ defmodule Exyaml.Loader do
   # lastは、アンカーを除く直前のトークンが、エイリアスなら{:alias, 名前}、ほかの値の終わりなら
   # :value（check_adjacent_value/2）
   # tabは、空白に置き換えたタブの後の、値の位置とタブの列（replace_separator/3）
+  # directive?は、ディレクティブがあったかどうか
   # prevは、アンカーを除く直前のトークンが次のどれかなら、その種類と位置
   #
   #   :key         マップのキーの印
@@ -237,6 +255,20 @@ defmodule Exyaml.Loader do
           :error ->
             pass_alias(fun, token, state, "No anchor corresponds to alias \"#{name}\"")
         end
+
+      token when elem(token, 0) in @directive_tokens ->
+        # yamerlは、ディレクティブでは状態を変えないため、新しい関数を返さない
+        :ok = fun.(token)
+        {:ok, number_anchors(fun, %{state | directive?: true})}
+
+      # 「---」の行ではパーサーを作り直すので、ディレクティブの後に「---」がない場合だけ
+      #
+      # YAMLとして不正。%YAML 1.1があると、yamerlは数値や真偽値を、対応していない別の種類にする
+      {:yamerl_doc_start, line, col, _version, _tags} when state.directive? ->
+        raise Exyaml.ParseError,
+          message: ~s(Missing "---" after a directive),
+          line: line,
+          col: col
 
       token when is_tuple(token) ->
         check_tab_indent(token, state.tab)

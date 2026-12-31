@@ -1,0 +1,69 @@
+defmodule Exyaml.DirectiveTest do
+  # ディレクティブの後に「---」がない入力（#48）
+  use ExUnit.Case, async: true
+
+  @directives ["%YAML 1.1", "%YAML 1.2", "%TAG ! tag:x,2000:", "%FOO bar", "%日本"]
+
+  test "content after a directive without --- is an error" do
+    for {content, line, col} <- [
+          {"1", 2, 1},
+          {"1.5", 2, 1},
+          {"true", 2, 1},
+          {"yes", 2, 1},
+          {"abc", 2, 1},
+          {"a: 1", 2, 1},
+          {"a: 1\n---\nb", 2, 1},
+          {"# c\n\n  a: 1", 4, 3},
+          {"- a", 2, 1},
+          {"? a", 2, 1},
+          {"[a]", 2, 1},
+          {"{a: 1}", 2, 1},
+          {"'a'", 2, 1},
+          {"|\n a", 2, 1},
+          {"&x a", 2, 1},
+          {"!!str a", 2, 1},
+          {"!!str &x a", 2, 1},
+          {"---a", 2, 1},
+          {"%FOO\na", 3, 1}
+        ],
+        directive <- @directives,
+        {before, lines} <- [{"", 0}, {"\uFEFF", 0}, {"a: 1\n...\n", 2}, {"# c\n", 1}],
+        rest <- ["", "\n"],
+        break <- ["\n", "\r\n"] do
+      yaml = String.replace(before <> directive <> "\n" <> content <> rest, "\n", break)
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Missing \"---\" after a directive: line #{line + lines}, col #{col}"}
+    end
+  end
+
+  test "directives before --- are accepted" do
+    for directive <- @directives,
+        {content, docs} <- [
+          {"---\na: 1", [%{"a" => 1}]},
+          {"--- a", ["a"]},
+          {"--- 1\n--- 2", [1, 2]},
+          {"---\n%FOO\n", ["%FOO"]},
+          {"# c\n\n---\na", ["a"]},
+          {"%FOO\n---\na", ["a"]},
+          {"---", [nil]},
+          {"---\t", [nil]},
+          # 内容がなければ、文書はない
+          {"", []},
+          {"# c", []},
+          {"...\na: 1", [%{"a" => 1}]}
+        ],
+        {before, first} <- [{"", []}, {"a: 1\n...\n", [%{"a" => 1}]}],
+        rest <- ["", "\n"] do
+      yaml = before <> directive <> "\n" <> content <> rest
+      assert {yaml, Exyaml.loads_all(yaml)} == {yaml, first ++ docs}
+    end
+  end
+
+  test "text that starts with % is not a directive inside a document" do
+    assert Exyaml.loads("a\n%FOO") == "a %FOO"
+    assert Exyaml.loads("a: b\n %YAML 1.1") == %{"a" => "b %YAML 1.1"}
+    assert Exyaml.loads("a: |\n  %YAML 1.1\n  1") == %{"a" => "%YAML 1.1\n1"}
+  end
+end

@@ -83,13 +83,6 @@ Deeply nested collections are slow even with `--- `, and so are some other input
 brackets, aliases or tags on one line. Limit the size of input that you do not trust before
 you load it.
 
-### Some syntax errors are not raised as `ParseError`
-
-A number or boolean after a `%YAML 1.1` line without a following `---` raises
-`FunctionClauseError`. ([#48](https://github.com/khattori/exyaml/issues/48))
-
-[Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
-
 ### Multiple documents are not loaded lazily
 
 `Exyaml.load_all/1` and `Exyaml.loads_all/1` read the whole input before they return.
