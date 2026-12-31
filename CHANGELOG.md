@@ -65,10 +65,6 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `%TAG` declares were only recognized without the `---` line, so they cannot be used anymore
   ([#86](https://github.com/khattori/exyaml/issues/86)): write `!!str` instead of `!e!str`.
   ([#48](https://github.com/khattori/exyaml/issues/48))
-- A line with `...` and a comment, such as `... # end`, ends the document also inside a quoted
-  string, like a line with only `...`. This is not valid YAML there, so `Exyaml.ParseError` is
-  raised. Exyaml does not write strings that way.
-  ([#48](https://github.com/khattori/exyaml/issues/48))
 
 ### Fixed
 
@@ -138,6 +134,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#102](https://github.com/khattori/exyaml/issues/102))
 - A number or boolean after `%YAML 1.1` without a `---` line, as in `"%YAML 1.1\na: 1"`, raises
   `Exyaml.ParseError` with the position of the content instead of `FunctionClauseError`.
+  ([#48](https://github.com/khattori/exyaml/issues/48))
+- A document that starts with a byte order mark and a directive is loaded correctly also after a
+  line such as `... # end`. Before, the directive was loaded as text.
   ([#48](https://github.com/khattori/exyaml/issues/48))
 
 ## 0.7.0 (2026-12-31)

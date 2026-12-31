@@ -24,6 +24,7 @@ defmodule Exyaml.DirectiveTest do
           {"!!str a", 2, 1},
           {"!!str &x a", 2, 1},
           {"---a", 2, 1},
+          {"...# c", 2, 1},
           {"%FOO\na", 3, 1}
         ],
         directive <- @directives,
@@ -67,14 +68,29 @@ defmodule Exyaml.DirectiveTest do
     for mark <- ["...", "... # c", "...\t#"] do
       assert Exyaml.loads_all("a\n#{mark}\nb") == ["a", "b"]
       assert Exyaml.loads_all("a: |\n  x\n#{mark}\nb") == [%{"a" => "x\n"}, "b"]
-
-      assert_raise Exyaml.ParseError, ~r/: line 1, col 4$/, fn ->
-        Exyaml.loads("a: \"x\n#{mark}\n  y\"")
-      end
+      assert Exyaml.loads_all("a\n#{mark}") == ["a"]
+      assert Exyaml.loads_all("a\n#{mark}\n\uFEFF%YAML 1.1\n---\nb") == ["a", "b"]
+      assert Exyaml.loads_all("a: \"x\"\n#{mark}\nb") == [%{"a" => "x"}, "b"]
     end
 
     # 「#」の前に空白がなければ、コメントではない
     assert Exyaml.loads("a\n...# c\nb") == "a ...# c b"
+  end
+
+  test "... with a comment is text inside a quoted string" do
+    for q <- ["\"", "'"],
+        {text, value} <- [
+          {"x\n... # b", "x ... # b"},
+          {"x\n... # b\n y", "x ... # b y"},
+          {"\n... # b", " ... # b"},
+          {"x\n\n...\t# b\n... # c", "x\n...\t# b ... # c"}
+        ] do
+      quoted = q <> text <> q
+      assert Exyaml.loads_all("k: #{quoted}\nl: 1\n") == [%{"k" => value, "l" => 1}]
+      assert Exyaml.loads_all("- #{quoted}\n- c\n") == [[value, "c"]]
+      assert Exyaml.loads_all("[#{quoted}, c]") == [[value, "c"]]
+      assert Exyaml.loads_all("--- #{quoted}\n... # c\nd") == [value, "d"]
+    end
   end
 
   test "text that starts with % is not a directive inside a document" do

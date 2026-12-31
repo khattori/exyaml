@@ -36,7 +36,8 @@ defmodule Exyaml.Loader do
   # ---
   #
   @re_document_sep ~r/^---(?:\s|\z)/
-  @re_document_end ~r/^\.\.\.(?:\s+#.*)?\s*\n/
+  @re_document_end ~r/^\.\.\.\s*\n/
+  @re_document_end_comment ~r/^\.\.\.\s+#/
 
   #
   # Yamerl初期化
@@ -472,7 +473,7 @@ defmodule Exyaml.Loader do
         {doc, parser} = parser_restart(parser, "", line)
         feed_line(parser, data, doc)
 
-      Regex.match?(@re_document_end, data) ->
+      document_end?(parser, data) ->
         parser_restart(parser, data, line + 1)
 
       true ->
@@ -488,6 +489,14 @@ defmodule Exyaml.Loader do
         if key, do: check_required_key(parser, key)
         {doc, parser}
     end
+  end
+
+  # コメント付きの「...」は、引用符の中では、今までどおり文字列の一部として読む
+  # コメントに見える部分に閉じる引用符があると、エラーにならずに文書が分かれるため
+  defp document_end?(parser, data) do
+    Regex.match?(@re_document_end, data) or
+      (Regex.match?(@re_document_end_comment, data) and
+         parsing_state(parser, @spaces) != :quoted_text)
   end
 
   #
@@ -592,7 +601,7 @@ defmodule Exyaml.Loader do
 
           data
 
-        :other ->
+        _ ->
           data
       end
     else
@@ -694,7 +703,8 @@ defmodule Exyaml.Loader do
   # 最後のトークン。出力を待つトークンは、新しい順に並んでいる
   defp newest_token(yamerl_parser(tokens: queued, last_token: last)), do: List.first(queued, last)
 
-  # dataを入力した後に、次のトークンを探しているか、「|」や「>」の文字列の途中か、そのほかか
+  # dataを入力した後に、次のトークンを探しているか、「|」や「>」の文字列の途中か、
+  # 引用符の中か、そのほかか
   # 文字列などの途中では、処理を続けるための関数が、無名関数の環境に入っている
   defp parsing_state(parser, data) do
     {:continue, parser} = :yamerl_constr.next_chunk(parser, data, false)
@@ -704,6 +714,7 @@ defmodule Exyaml.Loader do
     case for(fun <- [state | env], is_function(fun), do: Function.info(fun, :name)) do
       [{:name, :do_find_next_token}] -> :next_token
       [_, {:name, :do_parse_block_scalar}] -> :block_text
+      [_, {:name, :do_parse_flow_scalar}] -> if quoted?(env), do: :quoted_text, else: :other
       _ -> :other
     end
   rescue
@@ -711,6 +722,14 @@ defmodule Exyaml.Loader do
     _error -> :other
   catch
     {:yamerl_exception, _errors} -> :other
+  end
+
+  # 環境には、引用符の種類を最初の項目に持つ、文字列の状態も入っている
+  defp quoted?(env) do
+    Enum.any?(env, fn value ->
+      Record.is_record(value, :flow_scalar_ctx) and
+        elem(value, 1) in [:double_quoted, :single_quoted]
+    end)
   end
 
   #
