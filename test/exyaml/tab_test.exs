@@ -191,6 +191,11 @@ defmodule Exyaml.TabTest do
                {yaml, "Tab in the indentation: line #{line}, col #{col}"}
     end
 
+    # エイリアスのキー
+    assert_raise Exyaml.ParseError, "Tab in the indentation: line 2, col 2", fn ->
+      Exyaml.loads("- &x a\n-\t*x : 1")
+    end
+
     # 値も、マップやリストの要素より深く、空白で字下げする必要がある
     for yaml <- ["a:\n\t'b'", "a:\n\t{b: 1}", "a:\n  b:\n \t[c]", "-\n\t&x b"] do
       assert_raise Exyaml.ParseError, ~r/^Tab in the indentation: /, fn -> Exyaml.loads(yaml) end
