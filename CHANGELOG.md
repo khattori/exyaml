@@ -3,6 +3,25 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Incompatible changes
+
+- An empty key that starts with `?` is no longer lost if an ordinary key follows, as
+  described under "Fixed".
+  An anchor or tag of the empty key is no longer applied to the next key. For example, `*x`
+  in `"? &x\nb: 1\nc: *x"` is now `nil` instead of `"b"`, and `"? !!seq\n[b]: 1"` raises
+  `Exyaml.ParseError`, because an empty value is not a sequence.
+  ([#57](https://github.com/khattori/exyaml/issues/57))
+
+### Fixed
+
+- A key that starts with `?` and has no value can be followed by an ordinary key of the same
+  mapping. For example, `"? a\nb: 1"` is loaded as `%{"a" => nil, "b" => 1}` instead of
+  raising an error. If the first key is empty, as in `"?\nb: 1"`, the result is
+  `%{nil => nil, "b" => 1}` instead of `%{"b" => 1}`.
+  ([#57](https://github.com/khattori/exyaml/issues/57))
+
 ## 0.7.0 (2026-12-31)
 
 ### Incompatible changes

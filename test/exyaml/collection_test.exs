@@ -138,6 +138,180 @@ defmodule Exyaml.CollectionTest do
     end
   end
 
+  describe "a key without a value that is followed by an ordinary key" do
+    test "is loaded with the value nil" do
+      for {yaml, loaded} <- [
+            {"? 1\nb: 2\n", %{1 => nil, "b" => 2}},
+            {"? 1\nb: 2", %{1 => nil, "b" => 2}},
+            {"? a\n\n# c\nb: 1\n", %{"a" => nil, "b" => 1}},
+            {"? a\r\nb: 1\r\n", %{"a" => nil, "b" => 1}},
+            {"? a\nb:\n  - 1\n? c\nd: 2\n", %{"a" => nil, "b" => [1], "c" => nil, "d" => 2}},
+            {"!!set\n? a\nb:\n", MapSet.new(["a", "b"])},
+            {"k:\n  ? a\n  b: 1\nl: 2\n", %{"k" => %{"a" => nil, "b" => 1}, "l" => 2}},
+            {"- ? a\n  b: 1\n- c\n", [%{"a" => nil, "b" => 1}, "c"]},
+            {"x\n---\n? a\nb: 1\n", ["x", %{"a" => nil, "b" => 1}]}
+          ] do
+        assert {yaml, load_one_or_all(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "can be of any type" do
+      for {key, loaded} <- [
+            {"'a'", "a"},
+            {"|\n  a", "a\n"},
+            {"[a]", ["a"]},
+            {"[a,\n  b]", ["a", "b"]},
+            {"{a: 1}", %{"a" => 1}},
+            {"a: 1", %{"a" => 1}},
+            {"- a", ["a"]},
+            {"- a\n  -", ["a", nil]},
+            {"- &x", [nil]},
+            {"- ? a", [%{"a" => nil}]},
+            {"!!str", ""}
+          ] do
+        yaml = "? #{key}\nb: 2\n"
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, %{loaded => nil, "b" => 2}}
+      end
+    end
+
+    test "can be followed by all kinds of keys" do
+      for {key, loaded} <- [
+            {"'b'", "b"},
+            {"[b]", ["b"]},
+            {"{b: 1}", %{"b" => 1}},
+            {"&x b", "b"},
+            {"&x [b]", ["b"]},
+            {"!!str 1", "1"},
+            {"?b", "?b"},
+            {"-b", "-b"}
+          ],
+          {first, first_loaded} <- [{"a", "a"}, {"", nil}] do
+        yaml = "? #{first}\n#{key}: 2\n"
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, %{first_loaded => nil, loaded => 2}}
+      end
+    end
+
+    test "is kept if the key is empty" do
+      for {yaml, loaded} <- [
+            {"?\na: 1\n", %{nil => nil, "a" => 1}},
+            {"?\na: 1", %{nil => nil, "a" => 1}},
+            {"? # c\n\na: 1\n", %{nil => nil, "a" => 1}},
+            {"? &x\na: 1\n", %{nil => nil, "a" => 1}},
+            {"x: 1\n?\na: 1\n", %{nil => nil, "a" => 1, "x" => 1}},
+            {"k:\n  ?\n  a: 1\n", %{"k" => %{nil => nil, "a" => 1}}},
+            {"!!set\n?\na:\n", MapSet.new([nil, "a"])}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "keeps its tag and anchor if the key is empty" do
+      for {yaml, loaded} <- [
+            {"? &x\nb: 1\nc: *x\n", %{nil => nil, "b" => 1, "c" => nil}},
+            {"? &x\n&y b: 1\nc: *x\nd: *y\n", %{nil => nil, "b" => 1, "c" => nil, "d" => "b"}},
+            {"? &x # c\n\n&y b: 1\n", %{nil => nil, "b" => 1}},
+            {"? !!str\n!!str b: 1\n", %{"" => nil, "b" => 1}},
+            {"? !!str\n[b]: 1\n", %{"" => nil, ["b"] => 1}},
+            {"? !!str &x\n&y b: 1\n", %{"" => nil, "b" => 1}},
+            {"? !!str\n&y b: 1\n", %{"" => nil, "b" => 1}},
+            {"k:\n  ? &x\n  &y b: 1\n", %{"k" => %{nil => nil, "b" => 1}}},
+            {"k:\n  ? &x\n&y b: *x\n", %{"k" => %{nil => nil}, "b" => nil}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+
+      for {tag, key} <- [{"seq", "[b]"}, {"set", "{b}"}, {"map", "{b: 1}"}, {"omap", "[b: 1]"}] do
+        yaml = "? !!#{tag}\n#{key}: 1\n"
+
+        assert_raise Exyaml.ParseError, ~r/^Invalid .*: line 1, col 3$/, fn ->
+          flunk(inspect({yaml, Exyaml.loads(yaml)}))
+        end
+      end
+    end
+
+    test "can be followed by a line with anchors inside a flow collection" do
+      for {yaml, loaded} <- [
+            {"?\nb: &x [&y 1]\nc: *x\n", %{nil => nil, "b" => [1], "c" => [1]}},
+            {"?\nb: [&x [], *x]\n", %{nil => nil, "b" => [[], []]}},
+            {"?\nb: &x {&y c: 1}\nd: *y\n", %{nil => nil, "b" => %{"c" => 1}, "d" => "c"}},
+            {"? &k\n&x [&y c]: 1\nd: *x\ne: *k\n",
+             %{nil => nil, ["c"] => 1, "d" => ["c"], "e" => nil}},
+            {"? a\nb: &x [&y 1]\nc: *y\n", %{"a" => nil, "b" => [1], "c" => 1}},
+            {"k:\n  ?\nb: &x [&y 1]\n", %{"k" => %{nil => nil}, "b" => [1]}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "is not looked for inside a flow collection" do
+      # 字下げのない行が続いても、字下げがある場合と同じくらいの処理量で読める
+      [flat, indented] =
+        for indent <- ["", "  "] do
+          yaml = "? [a,\n" <> String.duplicate(indent <> "[b], c,\n", 1_000) <> indent <> "d]\n"
+          {:reductions, before} = Process.info(self(), :reductions)
+          assert [{[_ | _], nil}] = yaml |> Exyaml.loads() |> Map.to_list()
+          {:reductions, later} = Process.info(self(), :reductions)
+          later - before
+        end
+
+      assert flat < indented * 1.5
+    end
+
+    test "does not change a tagged key that continues on the next line" do
+      for {yaml, loaded} <- [
+            {"? !!str 'a\nb: c'\n: 1\n", %{"a b: c" => 1}},
+            {"? &x \"a\nb: c\"\n: *x\n", %{"a b: c" => "a b: c"}},
+            {"? &x [a, &y\nb]\n: 1\n", %{["a", "b"] => 1}},
+            {"? [!!str\nb: c]\n: 1\n", %{[%{"b" => "c"}] => 1}},
+            {"? !!set\n  {b}\n: 1\n", %{MapSet.new(["b"]) => 1}},
+            {"? !!seq\n- b\n: 1\n", %{["b"] => 1}},
+            {"? !!seq\n[b]\n: 1\n", %{["b"] => 1}},
+            {"? &x\n|\n  t\n: 1\n", %{"t\n" => 1}},
+            {"k:\n  ? &x\n\n# c\n    b\n  : 1\n", %{"k" => %{"b" => 1}}},
+            {"? !!str\n: 1\nb: 2\n", %{"" => 1, "b" => 2}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "does not change what is read correctly" do
+      for {yaml, loaded} <- [
+            {"?\n: 1\na: 2\n", %{nil => 1, "a" => 2}},
+            {"?\n- a\nb: 1\n", %{["a"] => nil, "b" => 1}},
+            {"? a\n: b\nc: 1\n", %{"a" => "b", "c" => 1}},
+            {"? a\n: \nc: 1\n", %{"a" => nil, "c" => 1}},
+            {"? a\n:\nc: 1\n", %{"a" => nil, "c" => 1}},
+            {"k:\n  ? a\n  :\nc: 1\n", %{"k" => %{"a" => nil}, "c" => 1}},
+            {"? 'a\nb': 1\n", %{%{"a b" => 1} => nil}},
+            {"? \"a\nb: c\"\n", %{"a b: c" => nil}},
+            {"? a\n  b\n: 1\n", %{"a b" => 1}},
+            {"? |\n  a\n  b: 1\n", %{"a\nb: 1\n" => nil}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "does not change the errors after it" do
+      for {yaml, message} <- [
+            {"? a\nb: 1\nc: ]\n", ~r/closing character.*: line 3, col 4$/},
+            {"?\nb: 1\nc: ]\n", ~r/closing character.*: line 3, col 4$/},
+            {"? a\nb: ]\n", ~r/closing character.*: line 2, col 4$/},
+            {"? a\nb\n", ~r/^Expected .*: line 2, col 1$/},
+            {"?\nb\nb: 1\n", ~r/line \d/},
+            {"? a\nb: \f\n", ~r/^Invalid character found: line \d$/}
+          ] do
+        assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+      end
+    end
+
+    defp load_one_or_all(yaml) do
+      case Exyaml.loads_all(yaml) |> Enum.to_list() do
+        [document] -> document
+        documents -> documents
+      end
+    end
+  end
+
   describe "a block mapping that starts with ? directly after ?" do
     @nested ~s(Unsupported or wrongly indented "? " after another "? ")
 
