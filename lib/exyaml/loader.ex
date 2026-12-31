@@ -118,12 +118,14 @@ defmodule Exyaml.Loader do
   # 切り詰めても、対応していないタグが、対応するタグに変わることはない
   @tag_prefix_limit 100
 
-  # 長い数字を、少しずつ読ませるための区切り
-  @re_long_digits ~r/[0-9]{101}/
+  # 長い数字を、少しずつ読ませるための区切り。最後の端数も分けて、数字の終わりで必ず調べる
+  @re_long_digits ~r/[0-9]{101}|(?<=[0-9]{101})[0-9]++/
 
   # %YAMLの版と、「|」や「>」の後の字下げの数は、100桁まで。正しい入力では、どちらもずっと小さい
   # 区切る位置によって結果が変わらないように、@re_long_digitsの桁数と合わせる
   @header_number_limit 10 ** 100
+
+  @version_message "Unsupported YAML version"
 
   # 「:」で始まる行
   @re_value_line ~r/^ *+:(?:\s|$)/
@@ -205,7 +207,7 @@ defmodule Exyaml.Loader do
   defp directive_options(nil), do: []
 
   defp directive_options(%{unsupported_version: {line, col}}),
-    do: raise_version_error(line, col)
+    do: raise(Exyaml.ParseError, message: @version_message, line: line, col: col)
 
   defp directive_options(%{tags: tags}), do: [default_tags: Map.to_list(tags)]
 
@@ -1507,14 +1509,11 @@ defmodule Exyaml.Loader do
         {:yaml_directive_ctx, line, col, major, minor}
         when (is_integer(major) and major >= @header_number_limit) or
                (is_integer(minor) and minor >= @header_number_limit) ->
-          raise_version_error(line, col)
+          throw_yamerl_error(@version_message, line, col)
 
         {:block_scalar_hd_ctx, _style, line, col, _chomp, {:tmp, indent}, _in_comment}
         when indent >= @header_number_limit ->
-          raise Exyaml.ParseError,
-            message: "Invalid block scalar indentation",
-            line: line,
-            col: col
+          throw_yamerl_error("Invalid block scalar indentation", line, col)
 
         _ ->
           :ok
@@ -1522,8 +1521,11 @@ defmodule Exyaml.Loader do
     end
   end
 
-  defp raise_version_error(line, col),
-    do: raise(Exyaml.ParseError, message: "Unsupported YAML version", line: line, col: col)
+  # yamerlのエラーと同じように扱われる。先に見つかる誤りがあれば、それを示す
+  defp throw_yamerl_error(message, line, col) do
+    error = {:yamerl_parsing_error, :error, message, line, col, :header_number, :undefined, []}
+    throw({:yamerl_exception, [error]})
+  end
 
   #
   # 入力をパーサに与えて処理を進める

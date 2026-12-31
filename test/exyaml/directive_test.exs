@@ -216,6 +216,8 @@ defmodule Exyaml.DirectiveTest do
     for version <- [
           "1." <> String.duplicate("1", 101),
           "1.0" <> long,
+          "1.0" <> String.duplicate("1", 101),
+          "1." <> String.duplicate("0", 101) <> String.duplicate("1", 101),
           "1." <> long,
           long <> ".1",
           "1.1" <> long <> " # c",

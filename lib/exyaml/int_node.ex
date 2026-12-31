@@ -14,6 +14,8 @@ defmodule Exyaml.IntNode do
                  prefix <- [~c"", ~c"0x", ~c"0o"],
                  do: sign ++ prefix
 
+  @invalid ~c"Invalid integer"
+
   # この文字数を超えたら、ここで変換する
   @max_yamerl_length 100
 
@@ -54,11 +56,11 @@ defmodule Exyaml.IntNode do
   # タグ「!!int」を明示した場合に呼ばれる
   def construct_token(_constr, _node, {:yamerl_scalar, _, _, _, _, _, text} = token)
       when text in @no_digits,
-      do: throw_invalid(token)
+      do: throw_error(token, @invalid)
 
   def construct_token(constr, node, {:yamerl_scalar, _, _, _, _, _, text} = token) do
     if long?(text) do
-      with :error <- construct_long(token, text), do: throw_invalid(token)
+      with :error <- construct_long(token, text), do: throw_error(token, @invalid)
     else
       :yamerl_node_int.construct_token(constr, node, token)
     end
@@ -67,11 +69,8 @@ defmodule Exyaml.IntNode do
   def construct_token(constr, node, token),
     do: :yamerl_node_int.construct_token(constr, node, token)
 
-  defp throw_invalid({:yamerl_scalar, line, col, _, _, _, _} = token) do
-    throw(
-      {:yamerl_parsing_error, :error, ~c"Invalid integer", line, col, :not_an_integer, token, []}
-    )
-  end
+  defp throw_error({:yamerl_scalar, line, col, _, _, _, _} = token, message),
+    do: throw({:yamerl_parsing_error, :error, message, line, col, :not_an_integer, token, []})
 
   defp long?(text), do: Enum.drop(text, @max_yamerl_length) != []
 
@@ -98,6 +97,9 @@ defmodule Exyaml.IntNode do
     else
       :error
     end
+  rescue
+    # Erlangの整数の上限を超えた場合
+    SystemLimitError -> throw_error(token, ~c"Integer too large")
   end
 
   defp digit?(char, 8), do: char in ?0..?7

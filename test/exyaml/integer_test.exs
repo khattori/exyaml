@@ -123,6 +123,26 @@ defmodule Exyaml.IntegerTest do
     assert Exyaml.loads("2020-01-01T00:00:00.#{digits}Z") == ~U[2020-01-01 00:00:00.123456Z]
   end
 
+  test "integers that are too large for Erlang are an error" do
+    digits = String.duplicate("1", 1_100_000)
+
+    # 上限は、OTPの版によって違う
+    too_large? =
+      try do
+        is_nil(String.to_integer(digits, 16))
+      rescue
+        SystemLimitError -> true
+      end
+
+    for {before, line, col} <- [{"", 1, 1}, {"- a\n- -", 2, 3}, {"a: !!int ", 1, 10}] do
+      yaml = before <> "0x" <> digits <> "\n"
+
+      if too_large?,
+        do: assert(message(yaml) == "Integer too large: line #{line}, col #{col}"),
+        else: assert(Exyaml.loads(yaml))
+    end
+  end
+
   test "a long indentation indicator is an error" do
     digits = String.duplicate("2", 5000)
 
@@ -145,6 +165,9 @@ defmodule Exyaml.IntegerTest do
     # 先に見つかるエラーがあれば、それを示す
     assert message("a: |x#{digits}\n") =~ "Invalid character in block scalar header: line 1"
     assert message("a: !x!y |#{digits}\n") =~ ~s(Tag handle "!x!" never declared: line 1)
+
+    assert message("a\nb: |#{digits}\n") ==
+             ~s(Key without "? " spans several lines: line 1, col 1)
 
     for text <- ["x |#{digits}", "'|#{digits}'", "\"|#{digits}\"", "|\n  |#{digits}\n"] do
       assert Exyaml.loads("a: " <> text)["a"] =~ "|" <> digits
