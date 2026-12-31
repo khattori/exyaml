@@ -19,6 +19,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `null: 1` instead. Version 0.2.1 or earlier wrote this form for a map with the key `nil`
   inside a key, and no version could load it correctly.
   ([#71](https://github.com/khattori/exyaml/issues/71))
+- An alias of an anchor on an empty value has another value than before, as described under
+  "Fixed". ([#74](https://github.com/khattori/exyaml/issues/74))
 
 ### Fixed
 
@@ -27,6 +29,11 @@ This file lists the changes that matter to users of Exyaml. While the version is
   raising an error. If the first key is empty, as in `"?\nb: 1"`, the result is
   `%{nil => nil, "b" => 1}` instead of `%{"b" => 1}`.
   ([#57](https://github.com/khattori/exyaml/issues/57))
+- An anchor on an empty value belongs to that value, not to the next string, number or other
+  scalar. For example, `"a: &x\nb: *x"` is loaded as `%{"a" => nil, "b" => nil}` instead of
+  `%{"a" => nil, "b" => "b"}`, and `"- &x\n- *x"` as `[nil, nil]` instead of raising an error.
+  This also applies to an anchor after a tag, such as `!!str &x`.
+  ([#74](https://github.com/khattori/exyaml/issues/74))
 
 ## 0.7.0 (2026-12-31)
 
