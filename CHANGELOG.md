@@ -65,9 +65,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#48](https://github.com/khattori/exyaml/issues/48))
 - `%TAG` and `%YAML` lines before `---` are no longer ignored, as described under "Fixed". If
   `%TAG` declares `!!` with another prefix than `tag:yaml.org,2002:`, tags such as `!!str` raise
-  `Exyaml.ParseError`, because Exyaml does not know them. A `%YAML` line whose major version is
-  not 1, such as `%YAML 2.0`, also raises `Exyaml.ParseError`. Remove such lines if the document
-  does not need them. ([#86](https://github.com/khattori/exyaml/issues/86))
+  `Exyaml.ParseError`, because Exyaml does not know them. A document after a `%YAML` line whose
+  major version is not 1, such as `%YAML 2.0`, also raises `Exyaml.ParseError`. Remove such lines
+  if the document does not need them. ([#86](https://github.com/khattori/exyaml/issues/86))
 
 ### Fixed
 
