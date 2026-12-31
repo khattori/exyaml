@@ -183,20 +183,35 @@ defmodule Exyaml.DirectiveTest do
     prefix = "tag:example.com,2000:" <> String.duplicate("a", 100_000)
     assert Exyaml.loads("%TAG !e! #{prefix}\n---\n!!str 1") == "1"
 
-    yaml = "%TAG !e! #{prefix}\n---\n!e!str 1"
-    error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
-    assert Exception.message(error) =~ "unrecognized by any module: line 3, col 1"
-    assert String.length(Exception.message(error)) < 200
+    # 切り詰めたことが分かるようにする
+    for {length, shown} <- [
+          {100, String.slice(prefix, 0, 100)},
+          {101, String.slice(prefix, 0, 100) <> "..."},
+          {100_000, String.slice(prefix, 0, 100) <> "..."}
+        ] do
+      yaml = "%TAG !e! #{String.slice(prefix, 0, length)}\n---\n!e!str 1"
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert Exception.message(error) ==
+               ~s(Tag "#{shown}str" unrecognized by any module: line 3, col 1)
+    end
   end
 
   test "%YAML with an unsupported major version is an error" do
-    for version <- ["2.0", "3.1", "0.9"],
-        {before, lines} <- [{"", 0}, {"a\n...\n", 2}] do
-      yaml = before <> "%YAML #{version}\n---\na"
+    for version <- ["2.0", "3.1", "0.9", String.duplicate("2", 1000) <> ".0"],
+        {before, line} <- [{"", 1}, {"a\n...\n", 3}, {"# c\n%FOO\n", 3}, {"%YAML 1.2\n", 2}],
+        after_ <- ["", "# c\n%TAG ! tag:x,2000:\n\n"],
+        content <- ["", " a", "\na: 1\n"] do
+      yaml = before <> "%YAML #{version}\n" <> after_ <> "---" <> content
       error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all(yaml) end
-      assert Exception.message(error) =~ "Version #{version} not supported ("
-      assert Exception.message(error) =~ "line #{2 + lines}, col 1"
+
+      # 「---」ではなく、ディレクティブの位置
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Unsupported YAML version: line #{line}, col 1"}
     end
+
+    # 複数あれば、最後のもの
+    assert Exyaml.loads("%YAML 2.0\n%YAML 1.2\n---\na") == "a"
 
     for version <- ["1.0", "1.1", "1.2", "1.3"] do
       yaml = "%YAML #{version}\n---\n[1, 1.5, yes, true, 0o17, 017, ~]"

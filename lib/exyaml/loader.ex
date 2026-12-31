@@ -193,26 +193,34 @@ defmodule Exyaml.Loader do
 
   # ディレクティブを、yamerlの設定に変える
   #
-  # yamerl 0.10.0は、対応していない版を指定すると、エラーにする
-  # 1.xなら、今までどおり、指定がない場合と同じように読む。%YAML 1.1をそのまま渡すと、
+  # 版が1.xなら、今までどおり、指定がない場合と同じように読む。%YAML 1.1をyamerlに渡すと、
   # 数値や真偽値が、対応していない別の種類になる
   defp directive_options(nil), do: []
 
-  defp directive_options(%{tags: tags, version: {major, _minor} = version}) when major != 1,
-    do: [default_tags: Map.to_list(tags), doc_version: version]
+  defp directive_options(%{unsupported_version: {line, col}}),
+    do: raise(Exyaml.ParseError, message: "Unsupported YAML version", line: line, col: col)
 
   defp directive_options(%{tags: tags}), do: [default_tags: Map.to_list(tags)]
 
   # 同じ名前の%TAGや、複数の%YAMLがあれば、yamerlと同じように、最後のものを使う
-  defp add_directive(token, nil), do: add_directive(token, %{tags: %{}, version: nil})
+  # unsupported_versionは、対応していない版を指定する%YAMLの位置
+  defp add_directive(token, nil),
+    do: add_directive(token, %{tags: %{}, unsupported_version: nil})
 
   defp add_directive({:yamerl_tag_directive, _line, _col, handle, prefix}, directives),
-    do: put_in(directives.tags[handle], Enum.take(prefix, @tag_prefix_limit))
+    do: put_in(directives.tags[handle], shorten_prefix(prefix))
 
-  defp add_directive({:yamerl_yaml_directive, _line, _col, version}, directives),
-    do: %{directives | version: version}
+  defp add_directive({:yamerl_yaml_directive, line, col, {major, _minor}}, directives),
+    do: %{directives | unsupported_version: if(major != 1, do: {line, col})}
 
   defp add_directive(_unknown, directives), do: directives
+
+  defp shorten_prefix(prefix) do
+    case Enum.split(prefix, @tag_prefix_limit) do
+      {prefix, []} -> prefix
+      {start, _rest} -> start ++ ~c"..."
+    end
+  end
 
   #
   # アンカーの名前に番号を付けて、同じ名前のアンカーを区別し、複製する値の数を数える
