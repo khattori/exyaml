@@ -51,6 +51,11 @@ This file lists the changes that matter to users of Exyaml. While the version is
   raises `Exyaml.ParseError`, as described under "Fixed". If the key is intended, start it with
   `? `, as in `"? name\n  age\n: 3"`, or write it on one line.
   ([#100](https://github.com/khattori/exyaml/issues/100))
+- A value that is not indented more than its key, which is not valid YAML, raises
+  `Exyaml.ParseError`, as described under "Fixed". This includes inputs that were loaded as
+  intended, such as `"a:\n[1]\nc: 1"`. Indent the value. Lists with `- ` and text
+  with `|` or `>` can still start at the same column as the key.
+  ([#102](https://github.com/khattori/exyaml/issues/102))
 
 ### Fixed
 
@@ -111,8 +116,13 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - A key without `? ` that spans several lines raises `Exyaml.ParseError` with the position where
   the key starts. Before, a missing `:` could go unnoticed: `"name\nage: 3"` was loaded as
   `%{"name age" => 3}`. This also applies to keys in quotes, to `[...]` and `{...}` as keys, and
-  to pairs inside `[...]`, such as `"[a\n b: 1]"`. Keys inside `{...}` can still span several
+  to pairs inside `[...]`, such as `"[a\n b: 1]"`. In such a pair, a tag or an anchor is a part
+  of the key, so `"[&x\n a: 1]"` also raises an error. Keys inside `{...}` can still span several
   lines. ([#100](https://github.com/khattori/exyaml/issues/100))
+- A value that is not indented more than its key raises `Exyaml.ParseError` with the position of
+  the value, also if another key follows. Before, a missing `:` could go unnoticed:
+  `"a:\nb\nc: 1"` was loaded as `%{"a" => "b", "c" => 1}`.
+  ([#102](https://github.com/khattori/exyaml/issues/102))
 
 ## 0.7.0 (2026-12-31)
 
