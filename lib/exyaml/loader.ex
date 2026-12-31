@@ -833,11 +833,12 @@ defmodule Exyaml.Loader do
         # yamerl 0.10.0は、キーの印を入れる位置を誤り、ArgumentError が発生する
         #
         # 括弧の閉じ間違いなど、先に見つかるエラーがあれば、それを示す
+        # 正しい入力のこと（#82）も、示す位置がキーではないこともあるため、どちらでも正しい表現にする
         #
         [impl_key(line: line, col: col) | _] =
           parser |> feed_until_crash(data) |> yamerl_parser(:ik_stack)
 
-        raise Exyaml.ParseError, message: "Unexpected mapping key", line: line, col: col
+        raise Exyaml.ParseError, message: "Unexpected or unsupported text", line: line, col: col
     catch
       {:yamerl_exception, errors} ->
         errors |> first_error() |> raise_parse_error()
