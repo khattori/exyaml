@@ -1288,7 +1288,9 @@ defmodule Exyaml.Loader do
         #
         # doc が nil以外の場合、docと新しい状態のパーサを返す
         #
-        {:continue, new_parser} -> {doc, new_parser}
+        {:continue, new_parser} ->
+          raise_on_warnings(new_parser)
+          {doc, new_parser}
         #
         # doc が nilの場合、最後の入力として、解析結果と、複製できる値の数の残りを返す
         #
@@ -1360,6 +1362,25 @@ defmodule Exyaml.Loader do
     |> Enum.filter(&match?({:yamerl_parsing_error, :error, _, _, _, _, _, _}, &1))
     |> List.last()
   end
+
+  # yamerl reports an implicit key spanning multiple lines as a warning and
+  # still constructs a value. YAML requires this key form to be rejected.
+  defp raise_on_warnings(parser) do
+    case Enum.find(yamerl_parser(parser, :errors), &invalid_implicit_key_warning?/1) do
+      {:yamerl_parsing_error, :warning, message, line, col, :invalid_implicit_key,
+       _token, _extra} ->
+        raise Exyaml.ParseError, message: message, line: original_line(line), col: col
+
+      nil ->
+        :ok
+    end
+  end
+
+  defp invalid_implicit_key_warning?(
+         {:yamerl_parsing_error, :warning, _, _, _, :invalid_implicit_key, _, _}
+       ), do: true
+
+  defp invalid_implicit_key_warning?(_error), do: false
 
   defp original_line(line) when is_float(line), do: round(line / @anchor_line_scale)
   defp original_line(line), do: line

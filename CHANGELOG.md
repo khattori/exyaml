@@ -7,6 +7,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Incompatible changes
 
+- Implicit keys that span multiple lines now raise `Exyaml.ParseError` instead of being
+  joined into a single key. Explicit multiline keys that start with `? ` are unchanged.
+  ([#100](https://github.com/khattori/exyaml/issues/100))
 - An empty key that starts with `?` is no longer lost if an ordinary key follows, as
   described under "Fixed".
   An anchor or tag of the empty key is no longer applied to the next key. For example, `*x`
@@ -50,6 +53,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- Multiline implicit mapping keys, including keys in block sequences and flow collections,
+  are rejected instead of being silently accepted by yamerl. ([#100](https://github.com/khattori/exyaml/issues/100))
 - A key that starts with `?` and has no value can be followed by an ordinary key of the same
   mapping. For example, `"? a\nb: 1"` is loaded as `%{"a" => nil, "b" => 1}` instead of
   raising an error. If the first key is empty, as in `"?\nb: 1"`, the result is

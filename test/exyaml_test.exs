@@ -468,6 +468,18 @@ bar:
     end
   end
 
+  test "implicit keys spanning multiple lines raise a ParseError" do
+    for yaml <- [
+          "name\nage: 3",
+          "- x\n  y: 1",
+          "'x\n y': 1",
+          "[a\n b]: 1",
+          "- x\n \ty: 1"
+        ] do
+      assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+    end
+  end
+
   describe "the line of an error" do
     @describetag :tmp_dir
 
