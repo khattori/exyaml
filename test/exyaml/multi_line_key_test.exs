@@ -70,6 +70,13 @@ defmodule Exyaml.MultiLineKeyTest do
           {"{[a\n]: 1}", %{["a"] => 1}},
           {"{\"a\n\":1}", %{"a " => 1}},
           {"[{a\n b: 1}]", [%{"a b" => 1}]},
+          # すぐ後に、アンカーやタグがある場合
+          {"{\"a\n b\":&x\n  1}", %{"a b" => 1}},
+          {"{\"a\n b\":&x}", %{"a b" => nil}},
+          {"{[\n]:&x\n [1]}", %{[] => [1]}},
+          {"{a\n b,&x\n c: 1}", %{"a b" => nil, "c" => 1}},
+          {"{\"a\n b\":!!str\n 1}", %{"a b" => "1"}},
+          {"k:\n- {[\n]:}\nl: 1", %{"k" => [%{[] => nil}], "l" => 1}},
           {"[? a\n b\n : 1]", [%{"a b" => 1}]},
           {"[a:\n 1]", [%{"a" => 1}]},
           {"{\n\"a\": 1,\n\"b\":\n2\n}", %{"a" => 1, "b" => 2}}
@@ -81,5 +88,14 @@ defmodule Exyaml.MultiLineKeyTest do
     # yamerlは、1024文字を超えるキーにも、同じ名前の警告を出す
     long = String.duplicate("a", 2000)
     assert Exyaml.loads(long <> ": 1") == %{long => 1}
+  end
+
+  test "a key inside {...} that spans several lines does not hide other errors" do
+    for {yaml, message} <- [
+          {"!!str {\"\n\",}\n!!str l:", "Invalid string: line 1, col 7"},
+          {"{{a\n}:}\n&r l: 1", "Unexpected anchor \"r\" after a value: line 3, col 1"}
+        ] do
+      assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+    end
   end
 end

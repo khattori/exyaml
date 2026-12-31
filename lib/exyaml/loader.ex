@@ -731,7 +731,7 @@ defmodule Exyaml.Loader do
     Enum.reduce_while(Enum.sort(moves ++ spots), {parser, 0, nil}, fn
       {stop, _order, kind, detail}, {parser, start, checked} ->
         text = binary_part(data, start, stop - start)
-        {:continue, parser} = :yamerl_constr.next_chunk(parser, text, false)
+        parser = try_text(parser, text)
 
         if kind == :move do
           {:cont, {move_anchor(parser, detail), stop, checked}}
@@ -919,6 +919,7 @@ defmodule Exyaml.Loader do
   #
   defp move_anchor(parser, between) do
     {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    new_parser = check_warnings(parser, new_parser, @spaces)
     [line: line, column: col] = get_parser_pos(new_parser)
     # 残っている文字は、すべて補った空白
     end_col = col + length(get_parser_chars(new_parser)) - byte_size(@spaces)
@@ -1047,18 +1048,21 @@ defmodule Exyaml.Loader do
   # 1行を、feed_line/3と同じように試しに読ませる
   # yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続ける
   defp try_line(parser, data) do
-    feed = fn parser, data ->
-      {:continue, parser} = :yamerl_constr.next_chunk(parser, data, false)
-      parser
-    end
-
-    {parser, rest} = feed_anchors(parser, data, feed)
-    feed.(parser, rest <> @flush)
+    {parser, rest} = feed_anchors(parser, data, &try_text/2)
+    # 警告は、end_implicit_key/2で調べるために残す
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, rest <> @flush, false)
+    parser
   rescue
     _error in [ArgumentError, FunctionClauseError] -> :crash
     _error -> :error
   catch
     {:yamerl_exception, _errors} -> :error
+  end
+
+  # 試しに読ませる。警告は、本来の処理で調べるので、ここでは消す（check_warnings/3）
+  defp try_text(parser, text) do
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, text, false)
+    yamerl_parser(parser, errors: [])
   end
 
   # 1行を試しに読ませた結果、その行の深さのマップに、値のないキーより後のキーができたかどうか
@@ -1103,7 +1107,7 @@ defmodule Exyaml.Loader do
          :crash <- try_line(parser, data),
          [line: line, column: _col] = get_parser_pos(new_parser),
          new_parser =
-           yamerl_parser(new_parser,
+           yamerl_parser(check_warnings(parser, new_parser, ""),
              ik_stack: [impl_key(key, possible: false) | rest],
              # 補った改行の分だけ、エラーの位置がずれないようにする
              line: line - String.length(@flush)
@@ -1200,11 +1204,12 @@ defmodule Exyaml.Loader do
 
   # yamerlが処理せずに待っている末尾の数文字を、空白を補って処理させる。残る文字は、すべて補った空白
   defp feed_spaces(parser) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
-    yamerl_parser(col: col, chars_idx: chars_idx) = parser
+    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    new_parser = check_warnings(parser, new_parser, @spaces)
+    yamerl_parser(col: col, chars_idx: chars_idx) = new_parser
 
     # 補った空白の分だけ、位置を戻す
-    yamerl_parser(parser,
+    yamerl_parser(new_parser,
       col: col - byte_size(@spaces),
       chars_idx: chars_idx - byte_size(@spaces)
     )
@@ -1292,11 +1297,7 @@ defmodule Exyaml.Loader do
         # doc が nil以外の場合、docと新しい状態のパーサを返す
         #
         {:continue, new_parser} ->
-          # 1行ずつでは分からないこともあるので、エラーにする前に、1文字ずつ試して確かめる
-          if multi_line_key(parser, new_parser), do: check_multi_line_keys(parser, data)
-
-          # 警告は、ほかに使わない。次に調べるときのために、空にしておく
-          {doc, yamerl_parser(new_parser, errors: [])}
+          {doc, check_warnings(parser, new_parser, data)}
 
         #
         # doc が nilの場合、最後の入力として、解析結果と、複製できる値の数の残りを返す
@@ -1346,6 +1347,18 @@ defmodule Exyaml.Loader do
         check_multi_line_keys(parser, data)
         errors |> first_error() |> raise_parse_error()
     end
+  end
+
+  #
+  # parserにdataを与えた後のnew_parserの警告を調べ、エラーにするべきものがなければ、空にして返す
+  #
+  # 警告は、記録される直前のパーサーがないと、正しく調べられない。後に残さないように、
+  # 与えた結果のパーサーを使い続けるところでは、必ず呼び出す
+  #
+  defp check_warnings(parser, new_parser, data) do
+    # 1行ずつでは分からないこともあるので、エラーにする前に、1文字ずつ試して確かめる
+    if multi_line_key(parser, new_parser), do: check_multi_line_keys(parser, data)
+    yamerl_parser(new_parser, errors: [])
   end
 
   #
