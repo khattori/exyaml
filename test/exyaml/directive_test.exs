@@ -210,6 +210,31 @@ defmodule Exyaml.DirectiveTest do
                {yaml, "Unsupported YAML version: line #{line}, col 1"}
     end
 
+    # 数字が長すぎる場合は、「---」がなくてもエラーにする
+    long = String.duplicate("1", 1000)
+
+    for version <- [
+          "1." <> String.duplicate("1", 101),
+          "1.0" <> long,
+          "1." <> long,
+          long <> ".1",
+          "1.1" <> long <> " # c",
+          long
+        ],
+        rest <- ["", "\n", "\n---\na"] do
+      error =
+        assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all("# c\n%YAML #{version}#{rest}") end
+
+      assert Exception.message(error) == "Unsupported YAML version: line 2, col 1"
+    end
+
+    for minor <- [String.duplicate("9", 100), "0" <> String.duplicate("9", 100)] do
+      assert Exyaml.loads("%YAML 1.#{minor}\n---\na") == "a"
+    end
+
+    assert Exyaml.loads("a: |\n  %YAML 1.#{long}\n") == %{"a" => "%YAML 1.#{long}\n"}
+    assert Exyaml.loads("# %YAML 1.#{long}\n%FOO #{long}\n---\na") == "a"
+
     # 複数あれば、最後のもの
     assert Exyaml.loads("%YAML 2.0\n%YAML 1.2\n---\na") == "a"
 

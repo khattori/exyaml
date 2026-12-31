@@ -78,4 +78,78 @@ defmodule Exyaml.IntegerTest do
       assert yaml |> Exyaml.loads() |> inspect() =~ ~r/-"[}\]]?$/
     end
   end
+
+  test "long integers are loaded without a limit" do
+    for length <- [100, 101, 102, 5000],
+        {prefix, digits, base} <- [
+          {"", "1234567890", 10},
+          {"", "0000000001", 10},
+          {"0x", "123456789abcdefABCDEF0", 16},
+          {"0o", "12345670", 8}
+        ],
+        {sign, factor} <- [{"", 1}, {"+", 1}, {"-", -1}] do
+      digits = digits |> String.duplicate(div(length, 8) + 1) |> String.slice(0, length)
+      text = sign <> prefix <> digits
+      int = factor * String.to_integer(digits, base)
+
+      assert Exyaml.loads(text) === int
+      assert Exyaml.loads("- #{text}\n- {#{text}: !!int '#{text}'}") === [int, %{int => int}]
+      assert Exyaml.loads("'#{text}'") === text
+    end
+  end
+
+  test "long text that starts like an integer is loaded as before" do
+    digits = String.duplicate("1234567890", 20)
+
+    for text <- [
+          digits <> "a",
+          digits <> "_1",
+          "+-" <> digits,
+          "--" <> digits,
+          "0x" <> digits <> "g",
+          "0o" <> digits,
+          "0X" <> digits,
+          "-0x" <> digits <> " 1",
+          "1.2." <> digits,
+          "1e" <> digits
+        ] do
+      assert Exyaml.loads(text) === text
+      assert message("!!int #{text}") == "Invalid integer: line 1, col 7"
+    end
+
+    assert Exyaml.loads(digits <> ".5") === String.to_float(digits <> ".5")
+    assert Exyaml.loads("-" <> digits <> "e2") === String.to_float("-" <> digits <> ".0e2")
+    assert Exyaml.loads("0." <> digits) === String.to_float("0." <> digits)
+    assert Exyaml.loads("2020-01-01T00:00:00.#{digits}Z") == ~U[2020-01-01 00:00:00.123456Z]
+  end
+
+  test "a long indentation indicator is an error" do
+    digits = String.duplicate("2", 5000)
+
+    for style <- ["|", ">", "|-", "| ", "|+2"],
+        {before, line, col} <- [
+          {"a: ", 1, 4},
+          {"- &x !!str ", 1, 12},
+          {"a:\n  ", 2, 3},
+          {"[1]: ", 1, 6}
+        ],
+        rest <- ["", "\n x", " # c\n"] do
+      assert message(before <> style <> digits <> rest) ==
+               "Invalid block scalar indentation: line #{line}, col #{col}"
+    end
+
+    # 100桁までは、今までどおり
+    assert Exyaml.loads("a: |#{String.duplicate("9", 100)}\n") == %{"a" => ""}
+    assert message("a: |#{String.duplicate("1", 101)}\n") =~ "Invalid block scalar indentation"
+
+    # 先に見つかるエラーがあれば、それを示す
+    assert message("a: |x#{digits}\n") =~ "Invalid character in block scalar header: line 1"
+    assert message("a: !x!y |#{digits}\n") =~ ~s(Tag handle "!x!" never declared: line 1)
+
+    for text <- ["x |#{digits}", "'|#{digits}'", "\"|#{digits}\"", "|\n  |#{digits}\n"] do
+      assert Exyaml.loads("a: " <> text)["a"] =~ "|" <> digits
+    end
+
+    assert Exyaml.loads("a: |2 # #{digits}\n   x") == %{"a" => " x"}
+  end
 end

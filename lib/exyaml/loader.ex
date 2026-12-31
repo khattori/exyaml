@@ -118,6 +118,13 @@ defmodule Exyaml.Loader do
   # 切り詰めても、対応していないタグが、対応するタグに変わることはない
   @tag_prefix_limit 100
 
+  # 長い数字を、少しずつ読ませるための区切り
+  @re_long_digits ~r/[0-9]{101}/
+
+  # %YAMLの版と、「|」や「>」の後の字下げの数は、100桁まで。正しい入力では、どちらもずっと小さい
+  # 区切る位置によって結果が変わらないように、@re_long_digitsの桁数と合わせる
+  @header_number_limit 10 ** 100
+
   # 「:」で始まる行
   @re_value_line ~r/^ *+:(?:\s|$)/
 
@@ -198,7 +205,7 @@ defmodule Exyaml.Loader do
   defp directive_options(nil), do: []
 
   defp directive_options(%{unsupported_version: {line, col}}),
-    do: raise(Exyaml.ParseError, message: "Unsupported YAML version", line: line, col: col)
+    do: raise_version_error(line, col)
 
   defp directive_options(%{tags: tags}), do: [default_tags: Map.to_list(tags)]
 
@@ -683,7 +690,7 @@ defmodule Exyaml.Loader do
   #
   defp tab_role(parser, before, next) do
     # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
-    {:continue, fed_parser} = :yamerl_constr.next_chunk(parser, before <> @spaces, false)
+    {:continue, fed_parser} = next_chunk(parser, before <> @spaces, false)
     yamerl_parser(line: line, cur_coll: coll) = fed_parser
 
     # 残っている文字は、すべて補った空白。yamerlは、入力の先頭のBOMだけを列に数えない
@@ -731,7 +738,7 @@ defmodule Exyaml.Loader do
   # yamerl 0.10.0は、タブも1文字分の字下げとして数えるため、行をそのまま渡すと、文字列が続くことがある
   #
   defp ends_text?(parser, blank_parser, indent) do
-    {:continue, fed_parser} = :yamerl_constr.next_chunk(parser, indent <> "x" <> @spaces, false)
+    {:continue, fed_parser} = next_chunk(parser, indent <> "x" <> @spaces, false)
     newest_token(fed_parser) != newest_token(blank_parser)
   rescue
     _error -> true
@@ -746,7 +753,7 @@ defmodule Exyaml.Loader do
   # 引用符の中か、そのほかか
   # 文字列などの途中では、処理を続けるための関数が、無名関数の環境に入っている
   defp parsing_state(parser, data) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, data, false)
+    {:continue, parser} = next_chunk(parser, data, false)
     state = yamerl_parser(parser, :stream_state)
     {:env, env} = Function.info(state, :env)
 
@@ -1093,7 +1100,7 @@ defmodule Exyaml.Loader do
   # 文字列やコメントの中などで、アンカーがなければ、補う前のパーサーを返す
   #
   defp move_anchor(parser, between) do
-    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    {:continue, new_parser} = next_chunk(parser, @spaces, false)
     new_parser = check_warnings(parser, new_parser, @spaces)
     [line: line, column: col] = get_parser_pos(new_parser)
     # 残っている文字は、すべて補った空白
@@ -1225,7 +1232,7 @@ defmodule Exyaml.Loader do
   defp try_line(parser, data) do
     {parser, rest} = feed_anchors(parser, data, &try_text/2)
     # 警告は、end_implicit_key/2で調べるために残す
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, rest <> @flush, false)
+    {:continue, parser} = next_chunk(parser, rest <> @flush, false)
     parser
   rescue
     _error in [ArgumentError, FunctionClauseError] -> :crash
@@ -1236,7 +1243,7 @@ defmodule Exyaml.Loader do
 
   # 試しに読ませる。警告は、本来の処理で調べるので、ここでは消す（check_warnings/3）
   defp try_text(parser, text) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, text, false)
+    {:continue, parser} = next_chunk(parser, text, false)
     yamerl_parser(parser, errors: [])
   end
 
@@ -1369,7 +1376,7 @@ defmodule Exyaml.Loader do
     [key | rest] = yamerl_parser(parser, :ik_stack)
     key = impl_key(key, possible: key_required?(parser))
     parser = yamerl_parser(parser, ik_stack: [key | rest])
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, before, false)
+    {:continue, parser} = next_chunk(parser, before, false)
 
     # 「&y !!seq [b]:」のアンカーが、中の値に付かないようにする（feed_anchors/3と同じ）
     if blanks != "" and match?([_, _, _], Regex.run(@re_anchor, data)),
@@ -1379,7 +1386,7 @@ defmodule Exyaml.Loader do
 
   # yamerlが処理せずに待っている末尾の数文字を、空白を補って処理させる。残る文字は、すべて補った空白
   defp feed_spaces(parser) do
-    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    {:continue, new_parser} = next_chunk(parser, @spaces, false)
     new_parser = check_warnings(parser, new_parser, @spaces)
     yamerl_parser(col: col, chars_idx: chars_idx) = new_parser
 
@@ -1430,7 +1437,7 @@ defmodule Exyaml.Loader do
   # 改行が続いてもエラーになる場合は、必ずエラーになる入力とみなす
   #
   defp unclosed_flow?(parser) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, @flush, false)
+    {:continue, parser} = next_chunk(parser, @flush, false)
     in_flow_collection?(parser)
   rescue
     FunctionClauseError -> true
@@ -1449,7 +1456,7 @@ defmodule Exyaml.Loader do
   # 改行が続くとエラーになる場合は、改行がなくても同じエラーになるようにする
   #
   defp block_indicator?(parser, token_name) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, @flush, false)
+    {:continue, parser} = next_chunk(parser, @flush, false)
     # 残っている文字は、すべて補った改行
     [line: line, column: _col] = get_parser_pos(parser)
     last_line = line + length(get_parser_chars(parser)) - String.length(@flush)
@@ -1463,11 +1470,67 @@ defmodule Exyaml.Loader do
   end
 
   #
+  # yamerlに入力を与える。直接呼び出さずに、必ずこれを使う
+  #
+  # %YAMLの版と、「|」や「>」の後の字下げの数が大きすぎれば、長い数字を読み終える前にエラーにする
+  #
+  defp next_chunk(parser, data, last?) do
+    {parser, start} =
+      if byte_size(data) > 100,
+        do:
+          @re_long_digits
+          |> Regex.scan(data, return: :index)
+          |> Enum.reduce({parser, 0}, fn [{pos, length}], {parser, start} ->
+            stop = pos + length
+
+            {:continue, parser} =
+              feed_chunk(parser, binary_part(data, start, stop - start), false)
+
+            {parser, stop}
+          end),
+        else: {parser, 0}
+
+    feed_chunk(parser, binary_part(data, start, byte_size(data) - start), last?)
+  end
+
+  defp feed_chunk(parser, data, last?) do
+    result = :yamerl_constr.next_chunk(parser, data, last?)
+    with {:continue, parser} <- result, do: check_header_number(parser)
+    result
+  end
+
+  # 途中まで読んだ数は、処理を続けるための無名関数の環境に入っている
+  defp check_header_number(parser) do
+    with state when is_function(state) <- yamerl_parser(parser, :stream_state),
+         {:env, env} <- Function.info(state, :env) do
+      Enum.each(env, fn
+        {:yaml_directive_ctx, line, col, major, minor}
+        when (is_integer(major) and major >= @header_number_limit) or
+               (is_integer(minor) and minor >= @header_number_limit) ->
+          raise_version_error(line, col)
+
+        {:block_scalar_hd_ctx, _style, line, col, _chomp, {:tmp, indent}, _in_comment}
+        when indent >= @header_number_limit ->
+          raise Exyaml.ParseError,
+            message: "Invalid block scalar indentation",
+            line: line,
+            col: col
+
+        _ ->
+          :ok
+      end)
+    end
+  end
+
+  defp raise_version_error(line, col),
+    do: raise(Exyaml.ParseError, message: "Unsupported YAML version", line: line, col: col)
+
+  #
   # 入力をパーサに与えて処理を進める
   #
   defp parser_next(parser, data, doc) do
     try do
-      case :yamerl_constr.next_chunk(parser, data, is_nil(doc)) do
+      case next_chunk(parser, data, is_nil(doc)) do
         #
         # doc が nil以外の場合、docと新しい状態のパーサを返す
         #
@@ -1564,7 +1627,7 @@ defmodule Exyaml.Loader do
 
   # ほかのエラーになるときは、:errorを返す
   defp feed_char(parser, char) do
-    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+    {:continue, new_parser} = next_chunk(parser, char, false)
     {:ok, new_parser}
   rescue
     _error -> :error
@@ -1610,7 +1673,7 @@ defmodule Exyaml.Loader do
   defp feed_until_crash(parser, data) do
     Enum.reduce_while(String.codepoints(data <> @flush), parser, fn char, parser ->
       try do
-        {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+        {:continue, new_parser} = next_chunk(parser, char, false)
         {:cont, new_parser}
       rescue
         _error in [ArgumentError, ErlangError] -> {:halt, parser}
