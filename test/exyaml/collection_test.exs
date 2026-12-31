@@ -138,6 +138,77 @@ defmodule Exyaml.CollectionTest do
     end
   end
 
+  describe "a tag on the line after a value with a tag" do
+    test "belongs to the next key" do
+      for {yaml, loaded} <- [
+            {"a: !!str\n!!str b: 1\n", %{"a" => "", "b" => 1}},
+            {"a: !!str\n!!str : 1\n", %{"a" => "", "" => 1}},
+            {"a: !!str\n!!str 'b': 1", %{"a" => "", "b" => 1}},
+            {"a: !!null\n!!str 1: 1\n", %{"a" => nil, "1" => 1}},
+            {"a: !\n! b: 1\n", %{"a" => "", "b" => 1}},
+            {"a: !!str\r\n!!str b: 1\r\n", %{"a" => "", "b" => 1}},
+            {"a: !!str # c\n\n# d\n!!str b: 1\n", %{"a" => "", "b" => 1}},
+            {"a: !!str\n!!str b: !!str\n!!str c: !!str\n", %{"a" => "", "b" => "", "c" => ""}},
+            {"a:\n  b: !!str\n  !!str c: 1\n", %{"a" => %{"b" => "", "c" => 1}}},
+            {"- a: !!str\n  !!str b: 1\n", [%{"a" => "", "b" => 1}]},
+            {"a: !!str\n  b\n!!str c: 1\n", %{"a" => "b", "c" => 1}},
+            {"a: !!str\n!!seq [b]: 1\n", %{"a" => "", ["b"] => 1}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "belongs to the next key if there are anchors, too" do
+      for {yaml, loaded} <- [
+            {"a: !!str &x\n!!str b: *x\n", %{"a" => "", "b" => ""}},
+            {"a: &x !!str\n!!str b: *x\n", %{"a" => "", "b" => ""}},
+            {"a: !!str\n&y !!str b: *y\n", %{"a" => "", "b" => "b"}},
+            {"a: !!str\n!!str &y b: *y\n", %{"a" => "", "b" => "b"}},
+            {"a: &x !!str\n&y !!str b: [*x, *y]\n", %{"a" => "", "b" => ["", "b"]}},
+            {"a: !!str\n&y !!str : [*y, 1]\n", %{"a" => "", "" => ["", 1]}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "belongs to the first key of a nested mapping" do
+      for {yaml, loaded} <- [
+            {"a: !!map\n  !!str b: 1\n", %{"a" => %{"b" => 1}}},
+            {"a: !!map &x\n  !!str b: 1\nc: *x\n", %{"a" => %{"b" => 1}, "c" => %{"b" => 1}}},
+            {"- !!map\n  !!str b: 1\n- 2\n", [%{"b" => 1}, 2]}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "is an error if it belongs to the same value" do
+      for {yaml, message} <- [
+            {"a: !!str\n  !!str b\n", ~r/^Multiple tag properties.*: line 2, col 3$/},
+            {"a: !!str\n  &y !!str b\n", ~r/^Multiple tag properties.*: line 2, col 6$/},
+            {"a: !!str !!str b\n", ~r/^Multiple tag properties.*: line 1, col 10$/},
+            {"a: !!str\nb\n!!str c: 1\n", ~r/^Multiple tag properties.*: line 3, col 1$/},
+            {"a: !!null\n  !!str b: 1\n", ~r/^Multiple tag properties.*: line 2, col 3$/},
+            {"a: !!str\n!!str\n", ~r/key not found: line 2, col 1$/},
+            {"a: !!str\n!!str b\n", ~r/key not found: line 2, col 1$/}
+          ] do
+        assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+      end
+    end
+
+    test "does not hide other errors" do
+      for {yaml, message} <- [
+            {"a: !!int\n!!str b: 1\n", ~r/^Invalid integer: line 1, col 4$/},
+            {"a: !!str |\n   v\n  &y !!str b\n",
+             ~r/^Invalid block scalar indentation: line 1, col 10$/},
+            {"a: !!str\n!!str b: ]\n", ~r/closing character.*: line 2, col 10$/},
+            {"a: !!str\n&y !!str b: ]\n", ~r/closing character.*: line 2, col 13$/},
+            {"a: !!str\n&y !!str b: 1\nc: ]\n", ~r/closing character.*: line 3, col 4$/}
+          ] do
+        assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+      end
+    end
+  end
+
   describe "a value that contains an empty value" do
     test "can be followed by a key of an outer mapping" do
       for {yaml, loaded} <- [
