@@ -75,7 +75,7 @@ defmodule Exyaml.Loader do
   @anchor_line_scale 1.0e-9
 
   # タグで始まる行。タグの前に、アンカーがあってもよい
-  @re_tagged_line ~r/^( *+(?:&[^\s,\[\]{}]++([ \t]++))?+)(!.*)$/s
+  @re_tagged_line ~r/^( *+(?:&[^\s,\[\]{}]++[ \t]++)?+)(!.*)$/s
 
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
@@ -631,20 +631,11 @@ defmodule Exyaml.Loader do
   # 二重のタグではなく、本当の誤りがエラーになる
   #
   defp requeue_tag(parser, data) do
-    with [_, before, blanks, tagged] <- Regex.run(@re_tagged_line, data),
+    with [_, before, tagged] <- Regex.run(@re_tagged_line, data),
          # 時間がかからないように、待っているタグがなければ、行を試しに読ませない
          true <- pending_tag?(try_line(parser, "")),
          :error <- try_line(parser, data),
-         new_parser = feed_before_tag(parser, before, blanks, data),
-         yamerl_parser(last_tag: tag, tokens: tokens) = new_parser,
-         true <- tag != :undefined,
-         new_parser =
-           yamerl_parser(new_parser,
-             last_tag: :undefined,
-             tokens: tokens ++ [tag],
-             tks_queued: yamerl_parser(new_parser, :tks_queued) + 1,
-             tks_first_idx: yamerl_parser(new_parser, :tks_first_idx) - 1
-           ),
+         new_parser = parser |> feed_before_tag(before) |> requeue_last_tag(),
          true <- try_line(new_parser, tagged) != :crash do
       {new_parser, tagged}
     else
@@ -657,28 +648,38 @@ defmodule Exyaml.Loader do
     {:yamerl_exception, _errors} -> {parser, data}
   end
 
-  defp pending_tag?(result),
-    do: is_tuple(result) and yamerl_parser(result, :last_tag) != :undefined
+  # 待っているタグが、まだ出力を待つトークンの中にあれば、戻さなくてよい
+  defp requeue_last_tag(yamerl_parser(last_tag: :undefined) = parser), do: parser
+
+  defp requeue_last_tag(parser) do
+    yamerl_parser(last_tag: tag, tokens: tokens, tks_queued: queued, tks_first_idx: first) =
+      parser
+
+    yamerl_parser(parser,
+      last_tag: :undefined,
+      # 新しい順に並んでいる
+      tokens: tokens ++ [tag],
+      tks_queued: queued + 1,
+      tks_first_idx: first - 1
+    )
+  end
+
+  # 付ける値を待っているタグは、出力を待つトークンの中に残っていることもある
+  defp pending_tag?(yamerl_parser(last_tag: tag, tokens: tokens)),
+    do: tag != :undefined or Enum.any?(tokens, &(elem(&1, 0) == :yamerl_tag))
+
+  defp pending_tag?(_failed), do: false
 
   # 行のタグの前まで入力する
-  defp feed_before_tag(parser, before, blanks, data) do
+  defp feed_before_tag(parser, before) do
+    parser = feed_spaces(parser)
+    # 前の行の値は、もうキーにはならない（end_implicit_key/2と同じ）
+    # 後に「:」が必要な値なら、不正な入力なので、そのままにする
+    [key | rest] = yamerl_parser(parser, :ik_stack)
+    key = impl_key(key, possible: key_required?(parser))
+    parser = yamerl_parser(parser, ik_stack: [key | rest])
     {:continue, parser} = :yamerl_constr.next_chunk(parser, before, false)
-
-    cond do
-      blanks == "" ->
-        parser = feed_spaces(parser)
-        # 前の行の値は、もうキーにはならない（end_implicit_key/2と同じ）
-        # 後に「:」が必要な値なら、不正な入力なので、そのままにする
-        [key | rest] = yamerl_parser(parser, :ik_stack)
-        key = impl_key(key, possible: key_required?(parser))
-        yamerl_parser(parser, ik_stack: [key | rest])
-
-      match?([_, _, _], Regex.run(@re_anchor, data)) ->
-        move_anchor(parser, blanks)
-
-      true ->
-        feed_spaces(parser)
-    end
+    feed_spaces(parser)
   end
 
   # yamerlが処理せずに待っている末尾の数文字を、空白を補って処理させる。残る文字は、すべて補った空白

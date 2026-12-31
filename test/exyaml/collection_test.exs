@@ -152,6 +152,8 @@ defmodule Exyaml.CollectionTest do
             {"a:\n  b: !!str\n  !!str c: 1\n", %{"a" => %{"b" => "", "c" => 1}}},
             {"- a: !!str\n  !!str b: 1\n", [%{"a" => "", "b" => 1}]},
             {"a: !!str\n  b\n!!str c: 1\n", %{"a" => "b", "c" => 1}},
+            {"a:\n  !!str\n  b\n!!str c: 1\n", %{"a" => "b", "c" => 1}},
+            {"- a:\n    !!str\n    b\n  !!str c: 1\n", [%{"a" => "b", "c" => 1}]},
             {"a: !!str\n!!seq [b]: 1\n", %{"a" => "", ["b"] => 1}}
           ] do
         assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
@@ -165,7 +167,9 @@ defmodule Exyaml.CollectionTest do
             {"a: !!str\n&y !!str b: *y\n", %{"a" => "", "b" => "b"}},
             {"a: !!str\n!!str &y b: *y\n", %{"a" => "", "b" => "b"}},
             {"a: &x !!str\n&y !!str b: [*x, *y]\n", %{"a" => "", "b" => ["", "b"]}},
-            {"a: !!str\n&y !!str : [*y, 1]\n", %{"a" => "", "" => ["", 1]}}
+            {"a: !!str\n&y !!str : [*y, 1]\n", %{"a" => "", "" => ["", 1]}},
+            {"a:\n  !!str\n&y !!str b: *y\n", %{"a" => "", "b" => "b"}},
+            {"a:\n  !!str &x\n&y !!str b: [*x, *y]\n", %{"a" => "", "b" => ["", "b"]}}
           ] do
         assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
       end
@@ -175,7 +179,11 @@ defmodule Exyaml.CollectionTest do
       for {yaml, loaded} <- [
             {"a: !!map\n  !!str b: 1\n", %{"a" => %{"b" => 1}}},
             {"a: !!map &x\n  !!str b: 1\nc: *x\n", %{"a" => %{"b" => 1}, "c" => %{"b" => 1}}},
-            {"- !!map\n  !!str b: 1\n- 2\n", [%{"b" => 1}, 2]}
+            {"- !!map\n  !!str b: 1\n- 2\n", [%{"b" => 1}, 2]},
+            {"- !!map\n  &y !!str b: *y\n", [%{"b" => "b"}]},
+            {"- !!map &x\n  &y !!str b: 1\n- *x\n", [%{"b" => 1}, %{"b" => 1}]},
+            {"!!map\n&y !!str b: *y\n", %{"b" => "b"}},
+            {"? !!map\n  &y !!str b: 1\n: 2\n", %{%{"b" => 1} => 2}}
           ] do
         assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
       end
@@ -192,6 +200,15 @@ defmodule Exyaml.CollectionTest do
             {"a: !!str\n!!str b\n", ~r/key not found: line 2, col 1$/}
           ] do
         assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+      end
+    end
+
+    test "is not changed if the line is a part of the value" do
+      for {yaml, loaded} <- [
+            {"!!str v\n&y !!null - b\n", "v &y !!null - b"},
+            {"- !!str v\n  !!str : 1\n", [%{"v !!str" => 1}]}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
       end
     end
 
