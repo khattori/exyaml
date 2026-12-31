@@ -71,6 +71,10 @@ defmodule Exyaml.Loader do
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{\]},:#\r\n])?)/
 
+  # 空白だけの行と、コメントだけの行の、始まりの空白。入力の先頭には、BOMがあってもよい
+  # 長い行でも時間がかからないように、行全体が正しい文字列かを調べるuを付けず、BOMはバイトで書く
+  @re_blank_indent ~r/^(?:\xEF\xBB\xBF)?+[ \t]++(?=[#\r\n]|\z)/
+
   # ディレクティブの名前。入力の先頭には、BOMがあってもよい
   @re_directive_name ~r/^\x{FEFF}?+%\K[^ \t\r\n]++/u
 
@@ -357,7 +361,7 @@ defmodule Exyaml.Loader do
   defp do_stream(data, parser, line) do
     data = to_string(data)
     parser = add_copies(parser, byte_size(data))
-    data = rename_directive(parser, data)
+    data = rename_directive(parser, replace_tabs(parser, data))
 
     #
     # YAMLセパレータ毎に区切ってストリームの要素とする
@@ -376,6 +380,33 @@ defmodule Exyaml.Loader do
 
         feed_line(parser, data, [])
     end
+  end
+
+  #
+  # 空白だけの行と、コメントだけの行の始まりにあるタブを、空白に置き換える
+  #
+  # yamerl 0.10.0は、キーを置ける位置では、行の始まりのタブを読み飛ばさず、文字列の始まりとみなす
+  # 文字列の途中の行は変えない。「|」や「>」の文字列では、タブが内容になる
+  #
+  defp replace_tabs(parser, data) do
+    with [indent] <- Regex.run(@re_blank_indent, data),
+         true <- String.contains?(indent, "\t") and between_tokens?(parser) do
+      String.replace(indent, "\t", " ") <> binary_slice(data, byte_size(indent)..-1//1)
+    else
+      _ -> data
+    end
+  end
+
+  # 文字列などの途中ではなく、次のトークンを探しているところかどうか
+  # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
+  defp between_tokens?(parser) do
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
+    Function.info(yamerl_parser(parser, :stream_state), :name) == {:name, :do_find_next_token}
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> false
+  catch
+    {:yamerl_exception, _errors} -> false
   end
 
   #
