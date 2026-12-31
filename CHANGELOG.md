@@ -42,10 +42,11 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `Exyaml.ParseError`, as described under "Fixed". Write tags and anchors before the value, and
   remove them before an alias. ([#94](https://github.com/khattori/exyaml/issues/94))
 - The result changes for values after a tab at the start of a line or after `-`, `?` or `:`, as
-  described under "Fixed". A tab before a nested list, before a key that starts with `? `, a
-  quote, an anchor, a tag, `[` or `{`, or before a key that is an alias, is not valid YAML. For
-  example, `"-\t- a"` and `"-\t'a': 1"` raise `Exyaml.ParseError`. Use spaces instead.
-  ([#80](https://github.com/khattori/exyaml/issues/80))
+  described under "Fixed". ([#80](https://github.com/khattori/exyaml/issues/80))
+- Tabs that are used as indentation, which is not valid YAML, raise `Exyaml.ParseError`, as
+  described under "Fixed". This includes inputs that were loaded as intended, such as
+  `"-\ta: 1"`, `"a:\n \tb: 1"` and `"a: x\n\ty"`. Use spaces instead.
+  ([#92](https://github.com/khattori/exyaml/issues/92))
 
 ### Fixed
 
@@ -93,11 +94,16 @@ This file lists the changes that matter to users of Exyaml. While the version is
   text without quotes. For example, `"-\t'a'"` is loaded as `["a"]` instead of `["'a'"]`,
   `"-\t[a]"` as `[["a"]]` instead of `["[a]"]`, and `"\t{\"a\": 1}"` as `%{"a" => 1}` instead of
   raising an error. This also applies to values with an anchor, a tag, `|` or `>`, to comments,
-  and to values on the next line. If a nested list or such a key follows the tab, which is not
-  valid YAML, `Exyaml.ParseError` is raised with the position of the tab. Before, `"-\t- a"` was
-  loaded as `["- a"]`, and `"-\t&x a: 1"` as `[%{"&x a" => 1}]`. Text and keys without quotes,
-  such as `"-\ta"` and `"-\ta: 1"`, are loaded as before.
+  and to values on the next line.
   ([#80](https://github.com/khattori/exyaml/issues/80))
+- A tab that is used as indentation raises `Exyaml.ParseError` with the position of the tab.
+  This is the case if a key or a nested list follows the tab, or if the line has too few spaces
+  before the tab. Before, some of these inputs were loaded with a wrong result: `"a:\n\tb: 1"`
+  as `%{"a" => nil, "b" => 1}`, `"- x\n\t- y"` as `["x - y"]`, and `"-\t- a"` as `["- a"]`.
+  Tabs are still allowed inside `[...]`, `{...}` and text with quotes, and in lines that have
+  only spaces and tabs, or a comment after them. For such lines in or directly after text with
+  `|` or `>`, see the entry above about [#87](https://github.com/khattori/exyaml/issues/87).
+  ([#92](https://github.com/khattori/exyaml/issues/92))
 
 ## 0.7.0 (2026-12-31)
 

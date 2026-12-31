@@ -89,11 +89,8 @@ defmodule Exyaml.Loader do
   @re_blank_indent ~r/^(?:\xEF\xBB\xBF)?+[ \t]++(?=[#\r\n]|\z)/
 
   # 行の始めの、空白と「- 」「? 」「: 」の並びにある、最初のタブの前と、タブから後ろの空白、次の文字
-  # 「-a」のような文字列と区別するため、「-」「?」「:」の後に空白以外の文字があれば、2文字にする
-  @re_tab_separator ~r/^((?:\xEF\xBB\xBF)?+ *+(?:[-?:] ++)*+[-?:]?+)(\t[ \t]*+)([-?:]\S|\S|)/
-
-  # @re_tab_separatorの「次の文字」がこれらなら、引用符のない文字列やキーではない
-  @not_plain ["", "-", "?", "'", "\"", "[", "]", "{", "}", ",", "&", "*", "!", "|", ">", "#"]
+  # 「:a」のような文字列と区別するため、「:」の後に空白以外の文字があれば、2文字にする
+  @re_tab_separator ~r/^((?:\xEF\xBB\xBF)?+ *+(?:[-?:] ++)*+[-?:]?+)(\t[ \t]*+)(:\S|\S|)/
 
   # ディレクティブの名前。入力の先頭には、BOMがあってもよい
   @re_directive_name ~r/^\x{FEFF}?+%\K[^ \t\r\n]++/u
@@ -490,17 +487,13 @@ defmodule Exyaml.Loader do
   # そのため、後の「'a'」や「[a]」などが、文字列の一部になる
   #
   # YAMLでは、タブは値の前の空白にはなるが、字下げにはならない。タブの後にキーや「- 」などがあれば、
-  # エラーにする（check_tab_indent/2）。引用符のないキーや「: 」なら、今までの結果を変えないように、そのままにする
+  # エラーにする（check_tab_indent/2）
   #
   defp replace_separator(parser, data, line) do
     with [found, before, tabs, next] <- Regex.run(@re_tab_separator, data),
-         true <- next in @not_plain,
          # 時間がかからないように、「[」や「{」の中なら、行を試しに読ませない
          false <- inside_flow?(parser, unread_chars(parser)),
-         {:ok, col, coll_indent} <- separator_position(parser, before) do
-      # 行の始めのタブの前には、囲むコレクションより深い字下げが必要
-      if col <= coll_indent, do: raise_tab_error(line, col)
-
+         {:separator, col} <- tab_role(parser, before, next) do
       token_fun = yamerl_parser(parser, :token_fun)
       token_fun = token_fun.({:tab, line, col + byte_size(tabs), col})
       rest = binary_slice(data, byte_size(found)..-1//1)
@@ -508,20 +501,22 @@ defmodule Exyaml.Loader do
       {yamerl_parser(parser, token_fun: token_fun),
        before <> String.duplicate(" ", byte_size(tabs)) <> next <> rest}
     else
+      {:indentation, col} -> raise_tab_error(line, col)
       _ -> {parser, data}
     end
   end
 
   #
-  # 行をbeforeまで入力した位置で、ブロック形式の値を置けるなら、{:ok, 次の文字の列, 必要な字下げ}を返す
+  # 行をbeforeまで入力した位置にあるタブの役割と、その列
   #
-  # beforeが「-」などで終わるなら、文字列の途中などではなく、本当にその記号であることを確かめる
-  # その後の値は、記号より必ず深くなるので、必要な字下げは0とする
+  #   :separator   値の前の空白
+  #   :indentation 字下げ。囲むコレクションより深い空白がない場合
+  #   :text        文字列の一部など、そのほか
   #
-  defp separator_position(parser, before) do
+  defp tab_role(parser, before, next) do
     # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
     {:continue, fed_parser} = :yamerl_constr.next_chunk(parser, before <> @spaces, false)
-    yamerl_parser(line: line, cur_coll: coll, tokens: queued, last_token: last) = fed_parser
+    yamerl_parser(line: line, cur_coll: coll) = fed_parser
 
     # 残っている文字は、すべて補った空白。yamerlは、入力の先頭のBOMだけを列に数えない
     [line: _line, column: end_col] = get_parser_pos(fed_parser)
@@ -530,25 +525,54 @@ defmodule Exyaml.Loader do
 
     cond do
       not match?(bcoll(), coll) ->
-        :error
+        :text
 
+      # 文字列の途中などではなく、本当に「-」などの記号であることを確かめる
       String.ends_with?(before, ["-", "?", ":"]) ->
-        if match?({_name, ^line, ^mark_col}, List.first(queued, last)),
-          do: {:ok, col, 0},
-          else: :error
+        cond do
+          not match?({_name, ^line, ^mark_col}, newest_token(fed_parser)) -> :text
+          next == ":" -> {:indentation, col}
+          true -> {:separator, col}
+        end
 
       parsing_state(parser, before <> @spaces) == :next_token ->
-        {:ok, col, bcoll(coll, :indent)}
+        # 「: 」は、空のキーで始まるマップになる。yamerl 0.10.0では、別のエラーになることもある
+        if col > bcoll(coll, :indent) and next != ":",
+          do: {:separator, col},
+          else: {:indentation, col}
+
+      # 文字列の後の、空白だけの行と、コメントだけの行では、タブを使える
+      next not in ["", "#"] and ends_text?(parser, fed_parser, before) ->
+        {:indentation, col}
 
       true ->
-        :error
+        :text
     end
   rescue
     # 本来の処理の結果に任せる
-    _error -> :error
+    _error -> :text
   catch
-    {:yamerl_exception, _errors} -> :error
+    {:yamerl_exception, _errors} -> :text
   end
+
+  #
+  # 前の行から続く、引用符のない文字列や、「|」や「>」の文字列が、indentで字下げした行で終わるかどうか
+  #
+  # 終わるなら、行の空白だけを入力したblank_parserにはない、それまでの文字列のトークンができる
+  # 「!!binary」の途中など、それまでの文字列だけでは不正な値なら、終わったときに例外になる
+  # yamerl 0.10.0は、タブも1文字分の字下げとして数えるため、行をそのまま渡すと、文字列が続くことがある
+  #
+  defp ends_text?(parser, blank_parser, indent) do
+    {:continue, fed_parser} = :yamerl_constr.next_chunk(parser, indent <> "x" <> @spaces, false)
+    newest_token(fed_parser) != newest_token(blank_parser)
+  rescue
+    _error -> true
+  catch
+    {:yamerl_exception, _errors} -> true
+  end
+
+  # 最後のトークン。出力を待つトークンは、新しい順に並んでいる
+  defp newest_token(yamerl_parser(tokens: queued, last_token: last)), do: List.first(queued, last)
 
   # dataを入力した後に、次のトークンを探しているか、「|」や「>」の文字列の途中か、そのほかか
   # 文字列などの途中では、処理を続けるための関数が、無名関数の環境に入っている

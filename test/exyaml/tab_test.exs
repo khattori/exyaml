@@ -1,5 +1,5 @@
 defmodule Exyaml.TabTest do
-  # タブを含む、空白だけの行（#87）と、記号の後や行の始めのタブ（#80）
+  # タブを含む、空白だけの行（#87）と、記号の後や行の始めのタブ（#80、#92）
   use ExUnit.Case, async: true
 
   @blank_lines ["\t", " \t", "  \t ", "\t\t", "\t# c", "  \t # c\td"]
@@ -115,8 +115,11 @@ defmodule Exyaml.TabTest do
     {"# c\n    - 1\n    - 2", [1, 2]},
     {"&x\n    b: 1", %{"b" => 1}},
     {"a", "a"},
+    {"a\n    b", "a b"},
     {"-1", -1},
-    {"-a", "-a"}
+    {"-a", "-a"},
+    {"?a", "?a"},
+    {":a", ":a"}
   ]
 
   test "a tab after an indicator, or before a value, is a separator" do
@@ -169,12 +172,29 @@ defmodule Exyaml.TabTest do
           {"a:\n  ", 2, 3},
           {"a:\n", 2, 1},
           {"a: 'x'\n", 2, 1},
-          {"a:\n  b: 'x'\n  ", 3, 3}
+          {"a:\n  b: 'x'\n  ", 3, 3},
+          # 前の行の、引用符のない文字列や「|」の文字列が終わる場合
+          {"a:\n  b: x\n ", 3, 2},
+          {"a:\n  - x\n ", 3, 2},
+          {"a:\n  b: x\n    y\n  ", 4, 3},
+          {"a: x\n", 2, 1},
+          {"- x\n", 2, 1},
+          {"a:\n  b: |\n    x\n ", 4, 2},
+          {"a: |\n  x\n", 3, 1},
+          # 前の行もタブで終わる場合
+          {"-\t\n", 2, 1},
+          {"?\t\n", 2, 1},
+          {"? a\n:\t# c\n", 3, 1}
         ],
         content <- [
           "- b",
           "-",
           "? b",
+          ": b",
+          "b: 1",
+          "b:",
+          "-b: 1",
+          "?b: 1",
           "'b': 1",
           "\"b\" : 1",
           "&x b: 1",
@@ -197,9 +217,35 @@ defmodule Exyaml.TabTest do
     end
 
     # 値も、マップやリストの要素より深く、空白で字下げする必要がある
-    for yaml <- ["a:\n\t'b'", "a:\n\t{b: 1}", "a:\n  b:\n \t[c]", "-\n\t&x b"] do
+    for yaml <- [
+          "a:\n\t'b'",
+          "a:\n\t{b: 1}",
+          "a:\n  b:\n \t[c]",
+          "-\n\t&x b",
+          "a:\n\tb",
+          "-\t\n\tb",
+          "a: x\n\ty"
+        ] do
       assert_raise Exyaml.ParseError, ~r/^Tab in the indentation: /, fn -> Exyaml.loads(yaml) end
     end
+  end
+
+  test "a tab that ends text is an error even if the text before it is not valid by itself" do
+    for {yaml, line, col} <- [
+          {"a: !!binary aGVsb\n\tG8=", 2, 1},
+          {"a: !!binary aGVsbG8=\n\tG8=", 2, 1},
+          {"a: !!int x\n\t2", 2, 1},
+          {"a: !!bool t\n\true", 2, 1},
+          {"a: |\n  x\n \ty", 3, 2},
+          {"a: >\n   x\n  \ty\n", 3, 3}
+        ] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Tab in the indentation: line #{line}, col #{col}"}
+    end
+
+    assert Exyaml.loads("a: !!binary aGVsb\n \tG8=") == %{"a" => "hello"}
   end
 
   test "an invalid value after a tab is an error, as after a space" do
@@ -224,11 +270,15 @@ defmodule Exyaml.TabTest do
           {"a: |\n  -\t'b'\n  \t- c\n", %{"a" => "-\t'b'\n\t- c\n"}},
           {"a: [\n\t'b',\n\t{c: 1}]\n", %{"a" => ["b", %{"c" => 1}]}},
           {"a:\t'b'\n", %{"a" => "b"}},
-          # 引用符のないキー
-          {"-\ta: 1\n", [%{"a" => 1}]},
-          {"-\t-a: 1\n", [%{"-a" => 1}]},
-          {"-\t?a: 1\n", [%{"?a" => 1}]},
-          {"-\t: 1\n", [%{nil => 1}]}
+          {"|\n\tx\n", "\tx\n"},
+          {"a:\n  b: x\n \t\n  c: 1\n", %{"a" => %{"b" => "x", "c" => 1}}},
+          {"a:\n  b: x\n \t# c\n  c: 1\n", %{"a" => %{"b" => "x", "c" => 1}}},
+          # 文字列の続きの行
+          {"a: x\n \ty\n", %{"a" => "x y"}},
+          {"a:\n  b: x\n   \ty\n", %{"a" => %{"b" => "x y"}}},
+          {"x\n\ty\n", "x y"},
+          {"a: 'x\n\tb: 1'\n", %{"a" => "x b: 1"}},
+          {"a:\n  b: \"x\n \tc: 1\"\n", %{"a" => %{"b" => "x c: 1"}}}
         ] do
       assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
     end
