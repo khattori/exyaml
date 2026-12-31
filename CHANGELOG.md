@@ -39,6 +39,11 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `%{"k" => [""], "l" => 1}`, and `"k:\n  - {a}\nl: 1"` as
   `%{"k" => [%{"a" => nil}], "l" => 1}`, instead of raising `ArgumentError`.
   ([#78](https://github.com/khattori/exyaml/issues/78))
+- A line that starts with a tag can follow a value with a tag. For example,
+  `"a: !!str\n!!str b: 1"` is loaded as `%{"a" => "", "b" => 1}`, and `"a: !!map\n  !!str b: 1"`
+  as `%{"a" => %{"b" => 1}}`, instead of raising an error about multiple tags. If such
+  a document is invalid, the error may have another message and position.
+  ([#79](https://github.com/khattori/exyaml/issues/79))
 
 ## 0.7.0 (2026-12-31)
 
