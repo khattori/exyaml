@@ -34,6 +34,11 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `%{"a" => nil, "b" => "b"}`, and `"- &x\n- *x"` as `[nil, nil]` instead of raising an error.
   This also applies to an anchor after a tag, such as `!!str &x`.
   ([#74](https://github.com/khattori/exyaml/issues/74))
+- A nested list or mapping that ends with an empty value can be followed by a key of an outer
+  mapping in more cases. For example, `"k:\n  - !!str\nl: 1"` is loaded as
+  `%{"k" => [""], "l" => 1}`, and `"k:\n  - {a}\nl: 1"` as
+  `%{"k" => [%{"a" => nil}], "l" => 1}`, instead of raising `ArgumentError`.
+  ([#78](https://github.com/khattori/exyaml/issues/78))
 
 ## 0.7.0 (2026-12-31)
 

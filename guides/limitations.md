@@ -45,6 +45,14 @@ a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
   `Exyaml.ParseError`, and so does a `!!map` whose first key starts with `? `. Write them in
   flow style, such as `? !!set {a}`.
 
+### Some flow collections with an empty value cannot be loaded
+
+A flow collection with an empty value raises `ArgumentError`, although it is valid YAML, if
+it is on the line after `key:`, or after `: `, and another key of the same mapping follows.
+Examples are `"k:\n  {a}\nl: 1"` and `"? k\n: {a}\nl: 1"`. Write the empty value explicitly,
+such as `{a: null}`, or write the collection directly after the key, such as `k: {a}`.
+([#82](https://github.com/khattori/exyaml/issues/82))
+
 ### Some syntax errors are not raised as `ParseError`
 
 - Some invalid escapes in double-quoted text raise `UnicodeConversionError` or
