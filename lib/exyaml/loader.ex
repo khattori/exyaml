@@ -104,6 +104,9 @@ defmodule Exyaml.Loader do
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
+  # 複数行にわたるキーに対する、yamerl 0.10.0の警告
+  @multi_line_key_warning ~c"An implicit key must not span several lines"
+
   @nested_key_message ~s(Unsupported or wrongly indented "? " after another "? ")
   @empty_nested_key_message ~s(Unsupported ":" directly after "? ")
 
@@ -1288,14 +1291,25 @@ defmodule Exyaml.Loader do
         #
         # doc が nil以外の場合、docと新しい状態のパーサを返す
         #
-        {:continue, new_parser} -> {doc, new_parser}
+        {:continue, new_parser} ->
+          # 1行ずつでは分からないこともあるので、エラーにする前に、1文字ずつ試して確かめる
+          if multi_line_key(parser, new_parser), do: check_multi_line_keys(parser, data)
+
+          # 警告は、ほかに使わない。次に調べるときのために、空にしておく
+          {doc, yamerl_parser(new_parser, errors: [])}
+
         #
         # doc が nilの場合、最後の入力として、解析結果と、複製できる値の数の残りを返す
         #
-        [copies | result_doc] -> {result_doc, copies}
+        [copies | result_doc] ->
+          # 新しいパーサーは返らないので、最後の数文字で見つかる警告は、試して調べる
+          check_multi_line_keys(parser, data)
+          {result_doc, copies}
       end
     rescue
       FunctionClauseError ->
+        # 先に複数行のキーがあれば、それを示す。ほかのエラーでも同じ
+        check_multi_line_keys(parser, data)
         #
         # 入力に不正な文字が含まれていた場合、
         # next_chunk()呼び出し内部で FunctionClauseError が発生する
@@ -1304,6 +1318,7 @@ defmodule Exyaml.Loader do
         raise Exyaml.ParseError, message: "Invalid character found", line: line
 
       ArgumentError ->
+        check_multi_line_keys(parser, data)
         #
         # 「{a}」のように空の値を含むフロー形式のコレクションの後にキーがあると、
         # yamerl 0.10.0は、キーの印を入れる位置を誤り、ArgumentError が発生する
@@ -1317,6 +1332,7 @@ defmodule Exyaml.Loader do
         raise Exyaml.ParseError, message: "Unexpected or unsupported text", line: line, col: col
 
       ErlangError ->
+        check_multi_line_keys(parser, data)
         #
         # 「\x0g」のように、エスケープの中に16進数ではない文字があると、
         # yamerl 0.10.0は、どの条件にも当てはまらず、if_clause のエラーになる
@@ -1327,8 +1343,75 @@ defmodule Exyaml.Loader do
         raise_escape_error(line, col - 1)
     catch
       {:yamerl_exception, errors} ->
+        check_multi_line_keys(parser, data)
         errors |> first_error() |> raise_parse_error()
     end
+  end
+
+  #
+  # 「? 」のないキーが複数行にわたっていれば、エラーにする
+  #
+  # yamerl 0.10.0は、警告を記録するだけで、キーとして受け入れる
+  #
+  # 1文字ずつ与えて、警告が増える直前のパーサーで調べる
+  # 入力の終わりで処理される文字が残っていることもあるため、改行を続ける
+  #
+  defp check_multi_line_keys(parser, data) do
+    Enum.reduce_while(String.codepoints(data <> @flush), parser, fn char, parser ->
+      with {:ok, new_parser} <- feed_char(parser, char),
+           nil <- multi_line_key(parser, new_parser) do
+        {:cont, yamerl_parser(new_parser, errors: [])}
+      else
+        :error ->
+          {:halt, parser}
+
+        {line, col} ->
+          raise Exyaml.ParseError,
+            message: ~s(Key without "? " spans several lines),
+            line: line,
+            col: col
+      end
+    end)
+  end
+
+  # ほかのエラーになるときは、:errorを返す
+  defp feed_char(parser, char) do
+    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+    {:ok, new_parser}
+  rescue
+    _error -> :error
+  catch
+    {:yamerl_exception, _errors} -> :error
+  end
+
+  #
+  # new_parserの警告のうち、エラーにするべきキーの位置。なければnil
+  #
+  # YAML 1.2では、「{」の中のキーは複数行でもよい。入力を与える前のparserから、
+  # キーを直接含むコレクションを調べる。キーの始まりがまだ処理されていなければ、分からないので、
+  # 「{」の中ではないとみなす
+  #
+  defp multi_line_key(parser, new_parser) do
+    new_parser
+    |> yamerl_parser(:errors)
+    |> Enum.find_value(fn
+      # 名前は、1024文字を超えるキーの警告と同じなので、メッセージで見分ける
+      {_, _type, @multi_line_key_warning, line, col, :invalid_implicit_key, _token, _extra} ->
+        if not match?(fcoll(kind: :mapping), key_collection(parser, line, col)), do: {line, col}
+
+      _ ->
+        nil
+    end)
+  end
+
+  # 指定の位置で始まるキーを、直接含むコレクション
+  # ik_stackには、解析中のコレクションごとに、キーになりうる値の位置が並んでいる
+  defp key_collection(parser, line, col) do
+    yamerl_parser(parser, :ik_stack)
+    |> Enum.zip([get_parser_collection(parser) | get_parser_parents(parser)])
+    |> Enum.find_value(fn {key, coll} ->
+      if match?(impl_key(line: ^line, col: ^col), key), do: coll
+    end)
   end
 
   defp raise_escape_error(line, col),
