@@ -559,11 +559,16 @@ defmodule Exyaml.Loader do
   # 前の行から続く、引用符のない文字列や、「|」や「>」の文字列が、indentで字下げした行で終わるかどうか
   #
   # 終わるなら、行の空白だけを入力したblank_parserにはない、それまでの文字列のトークンができる
+  # 「!!binary」の途中など、それまでの文字列だけでは不正な値なら、終わったときに例外になる
   # yamerl 0.10.0は、タブも1文字分の字下げとして数えるため、行をそのまま渡すと、文字列が続くことがある
   #
   defp ends_text?(parser, blank_parser, indent) do
     {:continue, fed_parser} = :yamerl_constr.next_chunk(parser, indent <> "x" <> @spaces, false)
     newest_token(fed_parser) != newest_token(blank_parser)
+  rescue
+    _error -> true
+  catch
+    {:yamerl_exception, _errors} -> true
   end
 
   # 最後のトークン。出力を待つトークンは、新しい順に並んでいる

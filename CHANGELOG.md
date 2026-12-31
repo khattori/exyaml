@@ -101,7 +101,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   before the tab. Before, some of these inputs were loaded with a wrong result: `"a:\n\tb: 1"`
   as `%{"a" => nil, "b" => 1}`, `"- x\n\t- y"` as `["x - y"]`, and `"-\t- a"` as `["- a"]`.
   Tabs are still allowed inside `[...]`, `{...}` and text with quotes, and in lines that have
-  only spaces and tabs, or a comment after them.
+  only spaces and tabs, or a comment after them. For such lines in or directly after text with
+  `|` or `>`, see the entry above about [#87](https://github.com/khattori/exyaml/issues/87).
   ([#92](https://github.com/khattori/exyaml/issues/92))
 
 ## 0.7.0 (2026-12-31)

@@ -230,6 +230,24 @@ defmodule Exyaml.TabTest do
     end
   end
 
+  test "a tab that ends text is an error even if the text before it is not valid by itself" do
+    for {yaml, line, col} <- [
+          {"a: !!binary aGVsb\n\tG8=", 2, 1},
+          {"a: !!binary aGVsbG8=\n\tG8=", 2, 1},
+          {"a: !!int x\n\t2", 2, 1},
+          {"a: !!bool t\n\true", 2, 1},
+          {"a: |\n  x\n \ty", 3, 2},
+          {"a: >\n   x\n  \ty\n", 3, 3}
+        ] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Tab in the indentation: line #{line}, col #{col}"}
+    end
+
+    assert Exyaml.loads("a: !!binary aGVsb\n \tG8=") == %{"a" => "hello"}
+  end
+
   test "an invalid value after a tab is an error, as after a space" do
     for {content, message} <- [
           {"]", "The sequence closing character doesn't match any opening character"},
