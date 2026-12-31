@@ -497,8 +497,7 @@ defmodule Exyaml.Loader do
          true <- next in @not_plain,
          # 時間がかからないように、「[」や「{」の中なら、行を試しに読ませない
          false <- inside_flow?(parser, unread_chars(parser)),
-         {:ok, coll_indent} <- separator_position(parser, before) do
-      col = column(before) + 1
+         {:ok, col, coll_indent} <- separator_position(parser, before) do
       # 行の始めのタブの前には、囲むコレクションより深い字下げが必要
       if col <= coll_indent, do: raise_tab_error(line, col)
 
@@ -514,7 +513,7 @@ defmodule Exyaml.Loader do
   end
 
   #
-  # 行をbeforeまで入力した位置で、ブロック形式の値を置けるなら、{:ok, 必要な字下げ}を返す
+  # 行をbeforeまで入力した位置で、ブロック形式の値を置けるなら、{:ok, 次の文字の列, 必要な字下げ}を返す
   #
   # beforeが「-」などで終わるなら、文字列の途中などではなく、本当にその記号であることを確かめる
   # その後の値は、記号より必ず深くなるので、必要な字下げは0とする
@@ -523,28 +522,32 @@ defmodule Exyaml.Loader do
     # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
     {:continue, fed_parser} = :yamerl_constr.next_chunk(parser, before <> @spaces, false)
     yamerl_parser(line: line, cur_coll: coll, tokens: queued, last_token: last) = fed_parser
-    col = column(before)
+
+    # 残っている文字は、すべて補った空白。yamerlは、入力の先頭のBOMだけを列に数えない
+    [line: _line, column: end_col] = get_parser_pos(fed_parser)
+    col = end_col + length(get_parser_chars(fed_parser)) - byte_size(@spaces)
+    mark_col = col - 1
 
     cond do
-      not match?(bcoll(), coll) -> :error
-      not String.ends_with?(before, ["-", "?", ":"]) -> next_token_position(parser, before, coll)
-      match?({_name, ^line, ^col}, List.first(queued, last)) -> {:ok, 0}
-      true -> :error
+      not match?(bcoll(), coll) ->
+        :error
+
+      String.ends_with?(before, ["-", "?", ":"]) ->
+        if match?({_name, ^line, ^mark_col}, List.first(queued, last)),
+          do: {:ok, col, 0},
+          else: :error
+
+      parsing_state(parser, before <> @spaces) == :next_token ->
+        {:ok, col, bcoll(coll, :indent)}
+
+      true ->
+        :error
     end
   rescue
     # 本来の処理の結果に任せる
     _error -> :error
   catch
     {:yamerl_exception, _errors} -> :error
-  end
-
-  # 行の始めからtextまでの文字数。yamerlは、入力の先頭のBOMを数えない
-  defp column(text), do: text |> String.trim_leading("\uFEFF") |> String.length()
-
-  defp next_token_position(parser, before, coll) do
-    if parsing_state(parser, before <> @spaces) == :next_token,
-      do: {:ok, bcoll(coll, :indent)},
-      else: :error
   end
 
   # dataを入力した後に、次のトークンを探しているか、「|」や「>」の文字列の途中か、そのほかか
@@ -991,10 +994,12 @@ defmodule Exyaml.Loader do
   end
 
   # まだ処理していない文字で閉じられる数より深く、「{」や「[」の中にいるかどうか
+  # 「[a: 1]」の中の組（single_mapping）は、リストと同じ「]」で閉じるので、数えない
   defp inside_flow?(parser, unread) do
     closers = Enum.count(unread, &(&1 in [?], ?}]))
 
     [get_parser_collection(parser) | get_parser_parents(parser)]
+    |> Stream.reject(&match?(fcoll(kind: :single_mapping), &1))
     |> Enum.take(closers + 1)
     |> Enum.all?(&match?(fcoll(), &1))
   end
