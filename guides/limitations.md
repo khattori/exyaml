@@ -55,6 +55,10 @@ a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
   has characters outside Latin-1, such as `*日本` or `%日本`. So does a block mapping after
   a flow mapping with a key without a value, such as `"{a}\nb: 1"`.
   ([#49](https://github.com/khattori/exyaml/issues/49))
+- Some valid documents raise `ArgumentError` too: a flow collection with an empty value on
+  the line after `key:`, or after `: `, that is followed by another key of the same mapping,
+  such as `"k:\n  {a}\nl: 1"` or `"? k\n: {a}\nl: 1"`. Write the collection directly after
+  the key, such as `k: {a}`.
 
 [Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
 

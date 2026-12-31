@@ -138,6 +138,91 @@ defmodule Exyaml.CollectionTest do
     end
   end
 
+  describe "a value that contains an empty value" do
+    test "can be followed by a key of an outer mapping" do
+      for {yaml, loaded} <- [
+            {"k:\n  - {a}\nl: 1\n", %{"k" => [%{"a" => nil}], "l" => 1}},
+            {"k:\n  - {a} # c\nl: 1\n", %{"k" => [%{"a" => nil}], "l" => 1}},
+            {"k:\n  - {a, b: 1}\nl: 1\n", %{"k" => [%{"a" => nil, "b" => 1}], "l" => 1}},
+            {"k:\n- !!set {a, b}\nl: 1\n", %{"k" => [MapSet.new(["a", "b"])], "l" => 1}},
+            {"k:\n  - {a,\n     b}\nl: 1\n", %{"k" => [%{"a" => nil, "b" => nil}], "l" => 1}},
+            {"k:\n  - {&x : 1}\nl: *x\n", %{"k" => [%{nil => 1}], "l" => nil}},
+            {"k:\n  a:\n    &x\nl: *x\n", %{"k" => %{"a" => nil}, "l" => nil}},
+            {"k:\n  a:\n    !!str\nl: 1\n", %{"k" => %{"a" => ""}, "l" => 1}},
+            {"k:\n  ? a\n  : &x\nl: *x\n", %{"k" => %{"a" => nil}, "l" => nil}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+  end
+
+  describe "a list whose last item has only a tag or an anchor" do
+    test "can be followed by a key of an outer mapping" do
+      for {yaml, loaded} <- [
+            {"k:\n  - !!str\nl: 1\n", %{"k" => [""], "l" => 1}},
+            {"k:\n  - !!null\nl: 1\n", %{"k" => [nil], "l" => 1}},
+            {"k:\n  - !\nl: 1\n", %{"k" => [""], "l" => 1}},
+            {"k:\n  - &x\nl: *x\n", %{"k" => [nil], "l" => nil}},
+            {"k:\n  - !!str &x\nl: *x\n", %{"k" => [""], "l" => ""}},
+            {"k:\n  - &x !!str\nl: *x", %{"k" => [""], "l" => ""}},
+            {"k:\n- !!str\nl: 1\n", %{"k" => [""], "l" => 1}},
+            {"k:\n- a\n- &x\nl: *x\n", %{"k" => ["a", nil], "l" => nil}},
+            {"k:\r\n  - &x\r\nl: *x\r\n", %{"k" => [nil], "l" => nil}},
+            {"k:\n  - &x # c\n\n# c\nl: *x\n", %{"k" => [nil], "l" => nil}},
+            {"k:\n  -\n    &x\nl: *x\n", %{"k" => [nil], "l" => nil}},
+            {"k:\n  - - &x\nl: *x\n", %{"k" => [[nil]], "l" => nil}},
+            {"k:\n  - a:\n    - &x\nl: *x\n", %{"k" => [%{"a" => [nil]}], "l" => nil}},
+            {"- k:\n    - &x\n  l: *x\n", [%{"k" => [nil], "l" => nil}]},
+            {"- k:\n  - &x\n  l: *x\n", [%{"k" => [nil], "l" => nil}]},
+            {"? k\n:\n  - &x\nl: *x\n", %{"k" => [nil], "l" => nil}},
+            {"k:\n  - &x\nl:\n  - &y\nm: [*x, *y]\n",
+             %{"k" => [nil], "l" => [nil], "m" => [nil, nil]}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "can be followed by all kinds of keys" do
+      for {key, loaded} <- [
+            {"&y l", "l"},
+            {"!!str 1", "1"},
+            {"'l'", "l"},
+            {"[l]", ["l"]},
+            {"&y [&z l]", ["l"]},
+            {"{l: 1}", %{"l" => 1}},
+            {"*x ", nil},
+            {"? l\n", "l"}
+          ] do
+        yaml = "k:\n  - &x\n#{key}: 1\n"
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, %{"k" => [nil], loaded => 1}}
+      end
+    end
+
+    test "does not change values that continue on the next line" do
+      for {yaml, loaded} <- [
+            {"k:\n  - &x\n    a: 1\nl: *x\n", %{"k" => [%{"a" => 1}], "l" => %{"a" => 1}}},
+            {"k:\n  - &x\n    a\nl: *x\n", %{"k" => ["a"], "l" => "a"}},
+            {"k:\n  - !!str 'a\n   b: c'\nl: 1\n", %{"k" => ["a b: c"], "l" => 1}},
+            {"k:\n  - !!str |\n    a: 1\nl: 1\n", %{"k" => ["a: 1\n"], "l" => 1}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "does not hide errors or change their positions" do
+      for {yaml, message} <- [
+            {"k:\n  - &x\nl: ]\n", ~r/closing character.*: line 3, col 4$/},
+            {"k:\n  - &x\nl: 1\nm: ]\n", ~r/closing character.*: line 4, col 4$/},
+            {"k:\n  - &x\nl\n", ~r/^Expected .*: line 3, col 1$/},
+            {"k:\n  - !!int\nl: 1\n", ~r/^Invalid integer: line 2, col 5$/},
+            {"[a]*x\na: &x\n", ~r/^Invalid character found: line 1$/},
+            {"? &x\n[a]\nb: 1\n", ~r/^Invalid character found: line 2$/}
+          ] do
+        assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+      end
+    end
+  end
+
   describe "a key without a value that is followed by an ordinary key" do
     test "is loaded with the value nil" do
       for {yaml, loaded} <- [

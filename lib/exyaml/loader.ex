@@ -336,7 +336,7 @@ defmodule Exyaml.Loader do
         parser_restart(parser, data, line + 1)
 
       true ->
-        parser |> close_pending_keys(data) |> feed_line(data, [])
+        parser |> close_pending_keys(data) |> end_implicit_key(data) |> feed_line(data, [])
     end
   end
 
@@ -473,7 +473,7 @@ defmodule Exyaml.Loader do
   defp pending_colls(parser, data) do
     # yamerlは末尾の数文字を処理せずに待つことがあり、その中に「?」や「:」があると、今の状態だけでは
     # 分からない。時間がかからないように、値のないキーがありうる場合だけ、残りを処理させてみる
-    unread = get_parser_chars(parser) ++ :binary.bin_to_list(get_parser_raw_data(parser))
+    unread = unread_chars(parser)
 
     maybe_pending? =
       not inside_flow?(parser, unread) and
@@ -549,6 +549,49 @@ defmodule Exyaml.Loader do
     # 補った行の分だけ、エラーの位置がずれないようにする
     [line: line_number, column: _col] = get_parser_pos(parser)
     put_elem(parser, 9, line_number - 1 - String.length(@flush))
+  end
+
+  #
+  # 「- &x」や「- {a}」のように、空の値がある行の後に、外側のマップのキーが続くなら、行の終わりで
+  # 空の値を補わせる
+  #
+  # yamerl 0.10.0は、「&x」や「{a}」がキーかもしれないため、続きを待つ。次の行を読んでから
+  # 空の値を補うと、次の行のキーの印を入れる位置がずれて、ArgumentErrorになる
+  # 行が変われば、キーにはならないので、待つのをやめさせる
+  # 読める入力の結果を変えないように、必ず失敗する場合で、待たなければ失敗しない場合だけにする
+  # 待たなくても失敗する場合まで変えると、不正な入力のエラーの位置が変わることがある
+  #
+  defp end_implicit_key(parser, data) do
+    with true <- maybe_empty_value?(parser),
+         false <- Regex.match?(@re_not_key, data),
+         new_parser when is_tuple(new_parser) <- try_line(parser, ""),
+         [{:impl_key, true, _, _, _, _, _} = impl_key | rest] <- elem(new_parser, 24),
+         :crash <- try_line(parser, data),
+         [line: line, column: _col] = get_parser_pos(new_parser),
+         new_parser =
+           new_parser
+           |> put_elem(24, [put_elem(impl_key, 1, false) | rest])
+           # 補った改行の分だけ、エラーの位置がずれないようにする
+           |> put_elem(9, line - String.length(@flush)),
+         true <- try_line(new_parser, data) != :crash do
+      new_parser
+    else
+      _ -> parser
+    end
+  end
+
+  # 時間がかからないように、空の値がありうる場合だけを調べる
+  # 最後のトークンか、yamerlが処理せずに待っている末尾の数文字が、タグやアンカー、「}」や「]」か
+  defp maybe_empty_value?(parser) do
+    unread = unread_chars(parser)
+
+    ended? =
+      match?(
+        [token | _] when elem(token, 0) in [:yamerl_tag, :yamerl_anchor, :yamerl_collection_end],
+        elem(parser, 28)
+      )
+
+    (ended? or Enum.any?(unread, &(&1 in [?&, ?!, ?}, ?]]))) and not inside_flow?(parser, unread)
   end
 
   #
@@ -685,6 +728,10 @@ defmodule Exyaml.Loader do
   # まだ処理していない入力（文字に変換する前と後）
   defp get_parser_raw_data(parser), do: elem(parser, 3)
   defp get_parser_chars(parser), do: elem(parser, 6)
+
+  defp unread_chars(parser),
+    do: get_parser_chars(parser) ++ :binary.bin_to_list(get_parser_raw_data(parser))
+
   # 解析中のコレクションと、それを囲むコレクション（内側から順に）
   defp get_parser_collection(parser), do: elem(parser, 20)
   defp get_parser_parents(parser), do: elem(parser, 19)
