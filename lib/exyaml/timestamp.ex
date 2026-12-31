@@ -51,7 +51,7 @@ defmodule Exyaml.Timestamp do
 
   # yamerlが必須としている関数。独自のタグを明示した場合にだけ呼ばれる
   def construct_token(_constr, _node, {:yamerl_scalar, line, col, _, _, _, text} = token) do
-    case parse(List.to_string(text)) do
+    case parse_text(text) do
       {:ok, value} ->
         {:finished, new_node(token, value)}
 
@@ -61,6 +61,13 @@ defmodule Exyaml.Timestamp do
            token, []}
         )
     end
+  end
+
+  # yamerl 0.10.0は、「\U00110000」のように、Unicodeにない文字のエスケープも受け入れる
+  defp parse_text(text) do
+    text |> List.to_string() |> parse()
+  rescue
+    UnicodeConversionError -> :error
   end
 
   defp new_node(token, value) do

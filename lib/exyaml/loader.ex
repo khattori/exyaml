@@ -839,13 +839,26 @@ defmodule Exyaml.Loader do
           parser |> feed_until_crash(data) |> yamerl_parser(:ik_stack)
 
         raise Exyaml.ParseError, message: "Unexpected or unsupported text", line: line, col: col
+
+      ErlangError ->
+        #
+        # 「\x0g」のように、エスケープの中に16進数ではない文字があると、
+        # yamerl 0.10.0は、どの条件にも当てはまらず、if_clause のエラーになる
+        #
+        # 直前のパーサーは、「\」の次の文字の位置で待っている
+        #
+        [line: line, column: col] = parser |> feed_until_crash(data) |> get_parser_pos()
+        raise_escape_error(line, col - 1)
     catch
       {:yamerl_exception, errors} ->
         errors |> first_error() |> raise_parse_error()
     end
   end
 
-  # ArgumentErrorになる入力を1文字ずつ与え、その直前のパーサーを返す
+  defp raise_escape_error(line, col),
+    do: raise(Exyaml.ParseError, message: "Invalid escaped character", line: line, col: col)
+
+  # yamerlの中で例外になる入力を1文字ずつ与え、その直前のパーサーを返す
   # 入力の終わりで処理される文字が残っていることもあるため、改行を続ける
   defp feed_until_crash(parser, data) do
     Enum.reduce_while(String.codepoints(data <> @flush), parser, fn char, parser ->
@@ -853,7 +866,7 @@ defmodule Exyaml.Loader do
         {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
         {:cont, new_parser}
       rescue
-        ArgumentError -> {:halt, parser}
+        _error in [ArgumentError, ErlangError] -> {:halt, parser}
       catch
         {:yamerl_exception, errors} -> errors |> first_error() |> raise_parse_error()
       end
@@ -917,7 +930,13 @@ defmodule Exyaml.Loader do
   defp get_parser_pos(parser),
     do: [line: yamerl_parser(parser, :line), column: yamerl_parser(parser, :col)]
 
-  defp node_to_term({:yamerl_str, :yamerl_node_str, _tag, _pos, str}, _keys), do: to_string(str)
+  defp node_to_term({:yamerl_str, :yamerl_node_str, _tag, pos, str}, _keys) do
+    to_string(str)
+  rescue
+    # yamerl 0.10.0は、「\U00110000」のように、Unicodeにない文字のエスケープも受け入れる
+    UnicodeConversionError -> raise_escape_error(pos[:line], pos[:column])
+  end
+
   defp node_to_term({:yamerl_int, :yamerl_node_int, _tag, _pos, int}, _keys), do: int
   defp node_to_term({:yamerl_float, :yamerl_node_float, _tag, _pos, float}, _keys), do: float
   defp node_to_term({:yamerl_null, :yamerl_node_null, _tag, _pos}, _keys), do: nil
