@@ -38,6 +38,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - An alias directly before or after another value, which is not valid YAML, raises
   `Exyaml.ParseError`, as described under "Fixed". If a comma or a line break with `-` is
   missing, add it. ([#89](https://github.com/khattori/exyaml/issues/89))
+- A tag or an anchor after a value or before an alias, which is not valid YAML, raises
+  `Exyaml.ParseError`, as described under "Fixed". Write tags and anchors before the value, and
+  remove them before an alias. ([#94](https://github.com/khattori/exyaml/issues/94))
 
 ### Fixed
 
@@ -76,6 +79,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `Exyaml.ParseError` with the position. Before, only the last of these values was loaded in a
   list, so a missing comma could lose values.
   ([#89](https://github.com/khattori/exyaml/issues/89))
+- A tag or an anchor after a value, such as in `- 'b' !!str`, or before an alias, such as in
+  `- !!str *x`, raises `Exyaml.ParseError` with the position. Before, it was applied to the next
+  value: `"- 'b' !!str\n- 1"` was loaded as `["b", "1"]`.
+  ([#94](https://github.com/khattori/exyaml/issues/94))
 
 ## 0.7.0 (2026-12-31)
 
