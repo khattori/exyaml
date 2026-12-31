@@ -40,7 +40,7 @@ defmodule Exyaml.ArgumentErrorTest do
       {"- {a}\nl: 1\n", "Unexpected or unsupported text: line 2, col 1"},
       {"k:\n  - {a}\n  b: 1\n", "Unexpected or unsupported text: line 3, col 3"},
       {"{a}\n'日 本' : 1\n", "Unexpected or unsupported text: line 2, col 1"},
-      {"{a}\n&x b: 1\n", "Unexpected or unsupported text: line 2, col 1"},
+      {"{a}\n&x b: 1\n", "Unexpected anchor \"x\" after a value: line 2, col 1"},
       # 「:」は、次の行を読むときに処理される
       {"{a}\nb:", "Unexpected or unsupported text: line 2, col 1"},
       {"{a}\nb:\n", "Unexpected or unsupported text: line 2, col 1"},
