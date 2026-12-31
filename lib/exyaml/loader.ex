@@ -345,23 +345,47 @@ defmodule Exyaml.Loader do
   #
   # 値のない「? 」のキーの後に、同じマップのふつうのキーか、字下げが戻る行が続くなら、値を補う
   #
-  # yamerl 0.10.0は、このような行に「b: 」のようなキーがあると、FunctionClauseErrorや
-  # ArgumentErrorになるか、空のキーを失う。値を省かずに「:」だけの行があれば、正しく読める
+  # yamerl 0.10.0は、このような行に「b: 」のようなキーがあると、FunctionClauseErrorなどに
+  # なるか、空のキーを失い、そのタグやアンカーを次のキーに付ける。値を省かずに「:」だけの行が
+  # あれば、正しく読める
   # 読める入力の結果を変えないように、必ずそうなる場合で、補えば読める場合だけ補う
   #
   defp close_pending_keys(parser, data) do
-    with [_ | _] = colls <- pending_colls(parser, data),
-         true <- key_lost?(try_line(parser, data), colls),
-         new_parser = Enum.reduce(colls, parser, &close_pending_key(elem(&1, 2), &2)),
-         false <- try_line(new_parser, data) == :crash do
-      new_parser
+    with [_ | _] = colls <- pending_colls(parser, data) do
+      result = try_line(parser, data)
+
+      if new_key?(result, data, colls),
+        # キーが失われる。タグが空の値に合わなければ、「:」だけの行があるときと同じエラーにする
+        do: close_colls(parser, colls),
+        else: close_failed_key(parser, data, colls, result)
     else
-      _ -> parser
+      [] -> parser
+    end
+  end
+
+  defp close_failed_key(parser, data, colls, result) when result in [:crash, :error] do
+    new_parser = close_colls(parser, colls)
+
+    case try_line(new_parser, data) do
+      :crash ->
+        parser
+
+      # yamerlが示すエラーは、値を補うと次のキーとして読める場合のほかは、そのままにする
+      new_result when result == :error ->
+        if new_key?(new_result, data, colls), do: new_parser, else: parser
+
+      _ ->
+        new_parser
     end
   rescue
     # 値を補えない場合は、本来の処理の結果に任せる
     Exyaml.ParseError -> parser
   end
+
+  defp close_failed_key(parser, _data, _colls, _result), do: parser
+
+  defp close_colls(parser, colls),
+    do: Enum.reduce(colls, parser, &close_pending_key(elem(&1, 2), &2))
 
   # 値のない「? 」のキーで終わり、次の行で閉じるか、次の行のキーが続くマップ（内側から順に）
   defp pending_colls(parser, data) do
@@ -404,17 +428,17 @@ defmodule Exyaml.Loader do
     {:yamerl_exception, _errors} -> :error
   end
 
-  # 値を補わないと、エラーになるか、値のないまま次のキーに進むかどうか
-  defp key_lost?(:crash, _colls), do: true
-  defp key_lost?(:error, _colls), do: false
+  # 1行を試しに読ませた結果、その行の深さのマップに、値のないキーより後のキーができたかどうか
+  defp new_key?(result, _data, _colls) when is_atom(result), do: false
 
-  defp key_lost?(parser, colls) do
-    {:bcoll, :mapping, indent, _, key_line, _, _, _, _} = List.last(colls)
+  defp new_key?(parser, data, colls) do
+    indent = indent_of(data)
+    {:bcoll, :mapping, _, _, pending_line, _, _, _, _} = List.last(colls)
 
     Enum.any?(
       [get_parser_collection(parser) | get_parser_parents(parser)],
       &match?(
-        {:bcoll, :mapping, ^indent, _, new_key_line, _, _, _, _} when new_key_line > key_line,
+        {:bcoll, :mapping, ^indent, _, line, _, _, _, _} when line > pending_line,
         &1
       )
     )

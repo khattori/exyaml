@@ -205,6 +205,47 @@ defmodule Exyaml.CollectionTest do
       end
     end
 
+    test "keeps its tag and anchor if the key is empty" do
+      for {yaml, loaded} <- [
+            {"? &x\nb: 1\nc: *x\n", %{nil => nil, "b" => 1, "c" => nil}},
+            {"? &x\n&y b: 1\nc: *x\nd: *y\n", %{nil => nil, "b" => 1, "c" => nil, "d" => "b"}},
+            {"? &x # c\n\n&y b: 1\n", %{nil => nil, "b" => 1}},
+            {"? !!str\n!!str b: 1\n", %{"" => nil, "b" => 1}},
+            {"? !!str\n[b]: 1\n", %{"" => nil, ["b"] => 1}},
+            {"? !!str &x\n&y b: 1\n", %{"" => nil, "b" => 1}},
+            {"? !!str\n&y b: 1\n", %{"" => nil, "b" => 1}},
+            {"k:\n  ? &x\n  &y b: 1\n", %{"k" => %{nil => nil, "b" => 1}}},
+            {"k:\n  ? &x\n&y b: *x\n", %{"k" => %{nil => nil}, "b" => nil}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+
+      for {tag, key} <- [{"seq", "[b]"}, {"set", "{b}"}, {"map", "{b: 1}"}, {"omap", "[b: 1]"}] do
+        yaml = "? !!#{tag}\n#{key}: 1\n"
+
+        assert_raise Exyaml.ParseError, ~r/^Invalid .*: line 1, col 3$/, fn ->
+          flunk(inspect({yaml, Exyaml.loads(yaml)}))
+        end
+      end
+    end
+
+    test "does not change a tagged key that continues on the next line" do
+      for {yaml, loaded} <- [
+            {"? !!str 'a\nb: c'\n: 1\n", %{"a b: c" => 1}},
+            {"? &x \"a\nb: c\"\n: *x\n", %{"a b: c" => "a b: c"}},
+            {"? &x [a, &y\nb]\n: 1\n", %{["a", "b"] => 1}},
+            {"? [!!str\nb: c]\n: 1\n", %{[%{"b" => "c"}] => 1}},
+            {"? !!set\n  {b}\n: 1\n", %{MapSet.new(["b"]) => 1}},
+            {"? !!seq\n- b\n: 1\n", %{["b"] => 1}},
+            {"? !!seq\n[b]\n: 1\n", %{["b"] => 1}},
+            {"? &x\n|\n  t\n: 1\n", %{"t\n" => 1}},
+            {"k:\n  ? &x\n\n# c\n    b\n  : 1\n", %{"k" => %{"b" => 1}}},
+            {"? !!str\n: 1\nb: 2\n", %{"" => 1, "b" => 2}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
     test "does not change what is read correctly" do
       for {yaml, loaded} <- [
             {"?\n: 1\na: 2\n", %{nil => 1, "a" => 2}},

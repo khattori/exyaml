@@ -9,6 +9,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 - An empty key that starts with `?` is no longer lost if an ordinary key follows, as
   described under "Fixed".
+  An anchor or tag of the empty key is no longer applied to the next key. For example, `*x`
+  in `"? &x\nb: 1\nc: *x"` is now `nil` instead of `"b"`, and `"? !!seq\n[b]: 1"` raises
+  `Exyaml.ParseError`, because an empty value is not a sequence.
   ([#57](https://github.com/khattori/exyaml/issues/57))
 
 ### Fixed
