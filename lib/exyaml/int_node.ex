@@ -5,6 +5,8 @@ defmodule Exyaml.IntNode do
   # yamerl 0.10.0のyamerl_node_intは、「+」や「0x」のように数字がなくても0にするため、
   # そのような文字列だけを、ここで先に処理する。ほかは、yamerlのモジュールに任せる
 
+  alias Exyaml.YamerlNode
+
   @tag_uri ~c"tag:yaml.org,2002:int"
 
   @no_digits for sign <- [~c"", ~c"+", ~c"-"],
@@ -13,7 +15,7 @@ defmodule Exyaml.IntNode do
 
   def tags(), do: [@tag_uri]
 
-  def node_pres(node), do: elem(node, 3)
+  def node_pres(node), do: YamerlNode.pres(node)
 
   # タグもquoteもない文字列だけを調べる。空の場合はnullなので、対象外にする
   def try_construct_token(
