@@ -65,8 +65,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   after it. For example, `"a:\n\t\n  b: 1"` is loaded as `%{"a" => %{"b" => 1}}` instead of
   `%{"a" => nil, " b" => 1}`, and `"a: 'x'\n\t\nb: 2"` is loaded instead of raising an error.
   Tabs in text, such as text after `|`, do not change. In or directly after text with `|` or
-  `>`, such a line still raises an error if it has fewer spaces before the tab than the text,
-  as in `"a: |\n  x\n\t\nb: 1"`.
+  `>`, such a line is not valid YAML if it has fewer spaces before the tab than the text, and
+  always raises `Exyaml.ParseError` with the position. Before, `"a:\n  b: |\n    x\n\t\n  c: 1"`
+  was loaded as `%{"a" => %{"b" => "x\n"}, " c" => 1}`.
   ([#87](https://github.com/khattori/exyaml/issues/87))
 
 ## 0.7.0 (2026-12-31)

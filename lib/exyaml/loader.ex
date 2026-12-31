@@ -361,7 +361,7 @@ defmodule Exyaml.Loader do
   defp do_stream(data, parser, line) do
     data = to_string(data)
     parser = add_copies(parser, byte_size(data))
-    data = rename_directive(parser, replace_tabs(parser, data))
+    data = rename_directive(parser, replace_tabs(parser, data, line))
 
     #
     # YAMLセパレータ毎に区切ってストリームの要素とする
@@ -387,26 +387,53 @@ defmodule Exyaml.Loader do
   #
   # yamerl 0.10.0は、キーを置ける位置では、行の始まりのタブを読み飛ばさず、文字列の始まりとみなす
   # 文字列の途中の行は変えない。「|」や「>」の文字列では、タブが内容になる
+  # ただし、タブの前の空白が足りないと、yamerlはそこで文字列を終え、タブから別の文字列を始める
+  # 誤った値になることがあり、YAMLとしても不正なので、エラーにする
   #
-  defp replace_tabs(parser, data) do
+  defp replace_tabs(parser, data, line) do
     with [indent] <- Regex.run(@re_blank_indent, data),
-         true <- String.contains?(indent, "\t") and between_tokens?(parser) do
-      String.replace(indent, "\t", " ") <> binary_slice(data, byte_size(indent)..-1//1)
+         [spaces, _rest] <- String.split(indent, "\t", parts: 2) do
+      # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
+      case parsing_state(parser, @spaces) do
+        :next_token ->
+          String.replace(indent, "\t", " ") <> binary_slice(data, byte_size(indent)..-1//1)
+
+        :block_text ->
+          if parsing_state(parser, indent) != :block_text,
+            do:
+              raise(Exyaml.ParseError,
+                message: "Tab in the indentation of block text",
+                line: line,
+                col: String.length(spaces) + 1
+              )
+
+          data
+
+        :other ->
+          data
+      end
     else
       _ -> data
     end
   end
 
-  # 文字列などの途中ではなく、次のトークンを探しているところかどうか
-  # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
-  defp between_tokens?(parser) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, @spaces, false)
-    Function.info(yamerl_parser(parser, :stream_state), :name) == {:name, :do_find_next_token}
+  # dataを入力した後に、次のトークンを探しているか、「|」や「>」の文字列の途中か、そのほかか
+  # 文字列などの途中では、処理を続けるための関数が、無名関数の環境に入っている
+  defp parsing_state(parser, data) do
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, data, false)
+    state = yamerl_parser(parser, :stream_state)
+    {:env, env} = Function.info(state, :env)
+
+    case for(fun <- [state | env], is_function(fun), do: Function.info(fun, :name)) do
+      [{:name, :do_find_next_token}] -> :next_token
+      [_, {:name, :do_parse_block_scalar}] -> :block_text
+      _ -> :other
+    end
   rescue
     # 本来の処理の結果に任せる
-    _error -> false
+    _error -> :other
   catch
-    {:yamerl_exception, _errors} -> false
+    {:yamerl_exception, _errors} -> :other
   end
 
   #

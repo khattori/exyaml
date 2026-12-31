@@ -60,9 +60,33 @@ defmodule Exyaml.TabTest do
   end
 
   test "a line with a tab and too little indentation in a block scalar is an error" do
-    for yaml <- ["a: |\n\t\nb: 1\n", "a: |\n  x\n\t\n  y\n", "a: |\n  x\n \t\nb: 1\n"] do
-      assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+    for {before, rest, spaces} <- [
+          {"a: |", "b: 1", [0]},
+          {"a: |\n  x", "b: 1", [0, 1]},
+          {"a: |\n  x", "  y", [0, 1]},
+          {"a: |2", "  y", [0, 1]},
+          {"- >-\n  x\n", "- b", [0, 1]},
+          {"a:\n  b: |", "  c: 1", [0, 1, 2]},
+          {"a:\n  b: |\n    x", "  c: 1", [0, 1, 2, 3]},
+          {"a:\n  b: >\n    x\n", "  c: 1", [0, 1, 2, 3]},
+          {"a:\n  - |\n    x", "  - b: 1", [0, 1, 2, 3]},
+          {"--- |\n  x", "...", [0, 1]},
+          {"a:\n  b: |\n    x", "", [0, 1, 2, 3]}
+        ],
+        count <- spaces,
+        blank <- ["\t", "\t ", "\t# c"],
+        break <- ["\n", "\r\n"] do
+      blank = String.duplicate(" ", count) <> blank
+      yaml = String.replace("#{before}\n#{blank}\n#{rest}", "\n", break)
+      line = length(String.split(before, "\n")) + 1
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Tab in the indentation of block text: line #{line}, col #{count + 1}"}
     end
+
+    # 文字列が終わった後のコメントの行と、その後の行では、タブを使える
+    assert Exyaml.loads("a: |\n  x\n# c\n\t\nb: 1\n") == %{"a" => "x\n", "b" => 1}
   end
 
   test "the positions of errors do not change" do
