@@ -47,8 +47,8 @@ a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
 
 ### Some flow collections with an empty value cannot be loaded
 
-A flow collection with an empty value raises `ArgumentError`, although it is valid YAML, if
-it is on the line after `key:`, or after `: `, and another key of the same mapping follows.
+A flow collection with an empty value raises `Exyaml.ParseError`, although it is valid YAML,
+if it is on the line after `key:`, or after `: `, and another key of the same mapping follows.
 Examples are `"k:\n  {a}\nl: 1"` and `"? k\n: {a}\nl: 1"`. Write the empty value explicitly,
 such as `{a: null}`, or write the collection directly after the key, such as `k: {a}`.
 ([#82](https://github.com/khattori/exyaml/issues/82))
@@ -59,10 +59,6 @@ such as `{a: null}`, or write the collection directly after the key, such as `k:
   `ErlangError`. ([#42](https://github.com/khattori/exyaml/issues/42))
 - A number or boolean after a `%YAML 1.1` line without a following `---` raises
   `FunctionClauseError`. ([#48](https://github.com/khattori/exyaml/issues/48))
-- An alias without an anchor and an unknown directive raise `ArgumentError` if their name
-  has characters outside Latin-1, such as `*日本` or `%日本`. So does a block mapping after
-  a flow mapping with a key without a value, such as `"{a}\nb: 1"`.
-  ([#49](https://github.com/khattori/exyaml/issues/49))
 
 [Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
 

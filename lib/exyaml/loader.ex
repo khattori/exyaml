@@ -71,6 +71,9 @@ defmodule Exyaml.Loader do
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{\]},:#\r\n])?)/
 
+  # ディレクティブの名前。入力の先頭には、BOMがあってもよい
+  @re_directive_name ~r/^\x{FEFF}?+%\K\S++/u
+
   # move_anchor/2で、アンカーの行番号に掛ける数。10億行までは、必ず1より小さくなる
   @anchor_line_scale 1.0e-9
 
@@ -190,11 +193,14 @@ defmodule Exyaml.Loader do
                   col: col
                 )
 
-            pass_token(fun, {:yamerl_alias, line, col, numbered}, %{state | copies: copies})
+            token = {:yamerl_alias, line, col, numbered}
+
+            # アンカーはあるので、失敗するのは、エイリアスを置けない位置にある場合
+            pass_alias(fun, token, %{state | copies: copies}, "Unexpected alias \"#{name}\"")
 
           # 元の名前のまま渡して、yamerlのエラーにする
           :error ->
-            pass_token(fun, {:yamerl_alias, line, col, name}, state)
+            pass_alias(fun, token, state, "No anchor corresponds to alias \"#{name}\"")
         end
 
       token when is_tuple(token) ->
@@ -224,6 +230,13 @@ defmodule Exyaml.Loader do
       {:ok, fun} -> {:ok, number_anchors(fun, state)}
       :ok -> :ok
     end
+  end
+
+  # yamerl 0.10.0は、名前に番号が付いているか、Latin-1にない文字があると、エラーメッセージを作れない
+  defp pass_alias(fun, {:yamerl_alias, line, col, _name} = token, state, message) do
+    pass_token(fun, token, state)
+  rescue
+    ArgumentError -> raise Exyaml.ParseError, message: message, line: line, col: col
   end
 
   # フロー形式の「[? : 1]」なら正しい。「? 」のない空のキーは、「:」と同じ位置になる
@@ -344,6 +357,7 @@ defmodule Exyaml.Loader do
   defp do_stream(data, parser, line) do
     data = to_string(data)
     parser = add_copies(parser, byte_size(data))
+    data = rename_directive(parser, data)
 
     #
     # YAMLセパレータ毎に区切ってストリームの要素とする
@@ -362,6 +376,21 @@ defmodule Exyaml.Loader do
 
         feed_line(parser, data, [])
     end
+  end
+
+  #
+  # 未知のディレクティブの名前にある、Latin-1にない文字を置き換える
+  #
+  # 未知のディレクティブは無視されるが、yamerl 0.10.0は、その警告のメッセージを作れない
+  # 文字列の途中の行やキーなどを変えないように、置き換えれば読める場合だけにする
+  #
+  defp rename_directive(parser, data) do
+    renamed = Regex.replace(@re_directive_name, data, &String.replace(&1, ~r/[^\x00-\xFF]/u, "_"))
+
+    if renamed != data and try_line(parser, data) == :crash and
+         try_line(parser, renamed) != :crash,
+       do: renamed,
+       else: data
   end
 
   #
@@ -797,6 +826,16 @@ defmodule Exyaml.Loader do
         #
         [line: line, column: _col] = get_parser_pos(parser)
         raise Exyaml.ParseError, message: "Invalid character found", line: line
+
+      ArgumentError ->
+        #
+        # 「{a}」のように空の値を含むフロー形式のコレクションの後にキーがあると、
+        # yamerl 0.10.0は、キーの印を入れる位置を誤り、ArgumentError が発生する
+        #
+        [line: line, column: _col] = get_parser_pos(parser)
+        # 前の行の改行が、まだ処理されていないことがある
+        line = line + Enum.count(unread_chars(parser), &(&1 == ?\n))
+        raise Exyaml.ParseError, message: "Unexpected mapping key", line: line
     catch
       {:yamerl_exception, errors} ->
         #

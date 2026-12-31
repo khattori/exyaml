@@ -21,6 +21,12 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#71](https://github.com/khattori/exyaml/issues/71))
 - An alias of an anchor on an empty value has another value than before, as described under
   "Fixed". ([#74](https://github.com/khattori/exyaml/issues/74))
+- Some inputs that raised `ArgumentError` now raise `Exyaml.ParseError` with the line:
+  an alias without an anchor whose name has characters outside Latin-1, such as `"a: *日本"`,
+  an alias at a wrong position, such as `"a: &x 1\n*x\nk: 2"`, and a key after a flow
+  collection with an empty value, such as `"{a}\nb: 1"`. Code that rescues `ArgumentError`
+  for them has to rescue `Exyaml.ParseError`.
+  ([#49](https://github.com/khattori/exyaml/issues/49))
 
 ### Fixed
 
@@ -44,6 +50,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   as `%{"a" => %{"b" => 1}}`, instead of raising an error about multiple tags. If such
   a document is invalid, the error may have another message and position.
   ([#79](https://github.com/khattori/exyaml/issues/79))
+- An unknown directive whose name has characters outside Latin-1, such as `%日本`, is ignored
+  like other unknown directives, instead of raising `ArgumentError`.
+  ([#49](https://github.com/khattori/exyaml/issues/49))
 
 ## 0.7.0 (2026-12-31)
 
