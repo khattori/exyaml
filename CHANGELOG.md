@@ -35,6 +35,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   comment after them, as described under "Fixed". `load_all` and `loads_all` also no longer
   return an additional `nil` for such a line outside a document, for example after `...`.
   ([#87](https://github.com/khattori/exyaml/issues/87))
+- An alias directly before or after another value, which is not valid YAML, raises
+  `Exyaml.ParseError`, as described under "Fixed". If a comma or a line break with `-` is
+  missing, add it. ([#89](https://github.com/khattori/exyaml/issues/89))
 
 ### Fixed
 
@@ -69,6 +72,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
   always raises `Exyaml.ParseError` with the position. Before, `"a:\n  b: |\n    x\n\t\n  c: 1"`
   was loaded as `%{"a" => %{"b" => "x\n"}, " c" => 1}`.
   ([#87](https://github.com/khattori/exyaml/issues/87))
+- An alias directly before or after another value, such as in `[*x *x]` or `- 'b' *x`, raises
+  `Exyaml.ParseError` with the position. Before, only the last of these values was loaded in a
+  list, so a missing comma could lose values.
+  ([#89](https://github.com/khattori/exyaml/issues/89))
 
 ## 0.7.0 (2026-12-31)
 
