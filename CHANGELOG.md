@@ -41,6 +41,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - A tag or an anchor after a value or before an alias, which is not valid YAML, raises
   `Exyaml.ParseError`, as described under "Fixed". Write tags and anchors before the value, and
   remove them before an alias. ([#94](https://github.com/khattori/exyaml/issues/94))
+- The result changes for values after a tab at the start of a line or after `-`, `?` or `:`, as
+  described under "Fixed". A tab before a nested list or before a key with quotes, such as
+  `"-\t- a"` or `"-\t'a': 1"`, is not valid YAML and raises `Exyaml.ParseError`. Use spaces
+  instead. ([#80](https://github.com/khattori/exyaml/issues/80))
 
 ### Fixed
 
@@ -83,6 +87,14 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `- !!str *x`, raises `Exyaml.ParseError` with the position. Before, it was applied to the next
   value: `"- 'b' !!str\n- 1"` was loaded as `["b", "1"]`.
   ([#94](https://github.com/khattori/exyaml/issues/94))
+- A tab at the start of a line, or after `-`, `?` or `:`, is no longer taken as the start of
+  text without quotes. For example, `"-\t'a'"` is loaded as `["a"]` instead of `["'a'"]`,
+  `"-\t[a]"` as `[["a"]]` instead of `["[a]"]`, and `"\t{\"a\": 1}"` as `%{"a" => 1}` instead of
+  raising an error. This also applies to values with an anchor, a tag, `|` or `>`, to comments,
+  and to values on the next line. If such a tab is used as indentation, `Exyaml.ParseError` is
+  raised with its position. Before, `"-\t- a"` was loaded as `["- a"]`. Text and keys without
+  quotes after a tab do not change.
+  ([#80](https://github.com/khattori/exyaml/issues/80))
 
 ## 0.7.0 (2026-12-31)
 
