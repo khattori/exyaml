@@ -319,7 +319,7 @@ defmodule Exyaml.CollectionTest do
             {"k:\n  - &x\nl\n", ~r/^Expected .*: line 3, col 1$/},
             {"k:\n  - !!int\nl: 1\n", ~r/^Invalid integer: line 2, col 5$/},
             {"[a]*x\na: &x\n", ~r/^Invalid character found: line 1$/},
-            {"? &x\n[a]\nb: 1\n", ~r/^Invalid character found: line 2$/}
+            {"? &x\n[a]\nb: 1\n", ~r/^Expected .*: line 2, col 1$/}
           ] do
         assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
       end

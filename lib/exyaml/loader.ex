@@ -104,6 +104,9 @@ defmodule Exyaml.Loader do
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
+  # 「:」で始まる行
+  @re_value_line ~r/^ *+:(?:\s|$)/
+
   # 複数行にわたるキーに対する、yamerl 0.10.0の警告
   @multi_line_key_warning ~c"An implicit key must not span several lines"
 
@@ -441,11 +444,93 @@ defmodule Exyaml.Loader do
         parser_restart(parser, data, line + 1)
 
       true ->
+        key = required_key(parser, data)
+
         {parser, data} =
           parser |> close_pending_keys(data) |> end_implicit_key(data) |> requeue_tag(data)
 
-        feed_line(parser, data, [])
+        if key && try_line(parser, data) == :crash, do: check_crashed_key(parser, data, key)
+
+        {doc, parser} = feed_line(parser, data, [])
+
+        if key, do: check_required_key(parser, key)
+        {doc, parser}
     end
+  end
+
+  #
+  # 前の行までに、後に「:」が必要な値があり、まだ「:」がなければ、その位置と階層の深さを返す
+  #
+  # 「a:」の次の行の「b」のように、キーと同じ深さにある値は、キーでなければならない
+  # 「? 」のキーの後に、同じ深さの「:」で始まる行が続けば、字下げが足りなくても、キーとして
+  # 読めるので、対象にしない
+  #
+  defp required_key(parser, data) do
+    # 時間がかからないように、値がありうる場合だけを調べる
+    # yamerlが処理せずに待っている末尾の数文字に、値があることもある
+    # 「{」や「[」の中には、「:」が必要な値はない
+    unread = unread_chars(parser)
+
+    with true <- key_required?(parser) or Enum.any?(unread, &(&1 not in ~c" \t\r\n")),
+         false <- inside_flow?(parser, unread),
+         ended when is_tuple(ended) <- try_line(parser, ""),
+         [impl_key(required: true, possible: true, line: line, col: col) | rest] <-
+           yamerl_parser(ended, :ik_stack),
+         false <-
+           in_explicit_key?(ended) and indent_of(data) == col and
+             Regex.match?(@re_value_line, data) do
+      {line, col, length(rest)}
+    else
+      _ -> nil
+    end
+  end
+
+  # 「? 」のキーがあり、その値の「:」がまだないかどうか
+  defp in_explicit_key?(parser) do
+    case get_parser_collection(parser) do
+      bcoll(kind: :mapping, kidx: key, vidx: value) -> key > value
+      _ -> false
+    end
+  end
+
+  #
+  # required_key/2の値が、次の行で別の値に置き換わっていれば、エラーにする
+  #
+  # yamerl 0.10.0は、「:」がないまま入力が終わればエラーにするが、次の行に別のキーがあると、
+  # 確かめずに、前のキーの値とみなす。同じエラーにする
+  #
+  defp check_required_key(parser, key) do
+    with ended when is_tuple(ended) <- try_line(parser, "") do
+      # 「:」が見つかっていれば、複数行にわたるキーのエラーになる
+      parser |> check_warnings(ended, "") |> raise_if_replaced(key)
+    end
+  end
+
+  # 「? 」のキーの後に別のキーがあると、yamerlの中で例外になる。その直前のパーサーで調べる
+  defp check_crashed_key(parser, data, {line, _col, _depth} = key) do
+    last_parser =
+      Enum.reduce_while(String.codepoints(data <> @flush), parser, fn char, parser ->
+        case feed_char(parser, char) do
+          {:ok, new_parser} -> {:cont, new_parser}
+          :error -> {:halt, parser}
+        end
+      end)
+
+    # 引用符の中の不正な文字など、値の行を処理しきる前の例外は、そのままにする
+    if get_parser_pos(last_parser)[:line] > line, do: raise_if_replaced(last_parser, key)
+  end
+
+  defp raise_if_replaced(parser, {line, col, depth}) do
+    # 値がまだ終わっていなければ、変わらない。次の行が「:」で始まれば、possibleがfalseになる
+    key = parser |> yamerl_parser(:ik_stack) |> Enum.at(-depth - 1)
+
+    if not match?(impl_key(possible: true, line: ^line, col: ^col), key),
+      do:
+        raise(Exyaml.ParseError,
+          message: "Expected sequence entry or mapping implicit key not found",
+          line: line,
+          col: col
+        )
   end
 
   #
