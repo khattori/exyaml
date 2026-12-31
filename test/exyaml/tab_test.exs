@@ -1,5 +1,5 @@
 defmodule Exyaml.TabTest do
-  # タブを含む、空白だけの行（#87）
+  # タブを含む、空白だけの行（#87）と、記号の後や行の始めのタブ（#80）
   use ExUnit.Case, async: true
 
   @blank_lines ["\t", " \t", "  \t ", "\t\t", "\t# c", "  \t # c\td"]
@@ -93,6 +93,144 @@ defmodule Exyaml.TabTest do
     for blank <- @blank_lines do
       error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads("a: 'x'\n#{blank}\nb: ]\n") end
       assert Exception.message(error) =~ ~r/closing character.*: line 3, col 4$/
+    end
+  end
+
+  # タブの後の内容と、読み込んだ値
+  @contents [
+    {"'a'", "a"},
+    {"\"a\\tb\tc\"", "a\tb\tc"},
+    {"[a, b]", ["a", "b"]},
+    {"{a: 1}", %{"a" => 1}},
+    {"{\"a\": 1}", %{"a" => 1}},
+    {"&x 1", 1},
+    {"&x [a]", ["a"]},
+    {"!!str 1", "1"},
+    {"!!str\t&x\t1", "1"},
+    {"|\n    a\n    \tb", "a\n\tb\n"},
+    {">-\n    a\n    b", "a b"},
+    {"", nil},
+    {"# c", nil},
+    {"\n    b: 1", %{"b" => 1}},
+    {"# c\n    - 1\n    - 2", [1, 2]},
+    {"&x\n    b: 1", %{"b" => 1}},
+    {"a", "a"},
+    {"-1", -1},
+    {"-a", "-a"}
+  ]
+
+  test "a tab after an indicator, or before a value, is a separator" do
+    for {before, rest, wrap} <- [
+          {"-", "", &[&1]},
+          {"- a\n-", "- b", &["a", &1, "b"]},
+          {"- 'a'\n-", "- b", &["a", &1, "b"]},
+          {"- [a: 1]\n-", "- b", &[[%{"a" => 1}], &1, "b"]},
+          {"- [[a: {b: 1}]]\n-", "- b", &[[[%{"a" => %{"b" => 1}}]], &1, "b"]},
+          {"- -", "", &[[&1]]},
+          {"a:\n  -", "b: 2", &%{"a" => [&1], "b" => 2}},
+          {"a:\n-", "b: 2", &%{"a" => [&1], "b" => 2}},
+          {"?", ": 2", &%{&1 => 2}},
+          {"? a\n:", "? b", &%{"a" => &1, "b" => nil}},
+          {"- ? a\n  :", "- b", &[%{"a" => &1}, "b"]},
+          {"---\n-", "...", &[&1]},
+          {"\uFEFF-", "", &[&1]},
+          {"# c\n\uFEFF-", "", &[&1]},
+          # 行の始め
+          {"", "", & &1},
+          {"---\n", "", & &1},
+          {"a:\n ", "b: 2", &%{"a" => &1, "b" => 2}},
+          {"-\n ", "- b", &[&1, "b"]},
+          {"a:\n  b:\n   ", "c: 2", &%{"a" => %{"b" => &1}, "c" => 2}}
+        ],
+        {content, value} <- @contents,
+        tab <- ["\t", " \t", "\t ", "\t\t"],
+        break <- ["\n", "\r\n"] do
+      yaml = String.replace("#{before}#{tab}#{content}\n#{rest}", "\n", break)
+      assert {yaml, Exyaml.loads(yaml)} == {yaml, wrap.(value)}
+    end
+
+    assert Exyaml.loads("- &x 1\n-\t*x\n") == [1, 1]
+    assert Exyaml.loads("-\t'a'") == ["a"]
+    assert Exyaml.loads("\t[1]") == [1]
+  end
+
+  test "a tab before a key or another indicator is an error" do
+    for {before, line, col} <- [
+          {"-", 1, 2},
+          {"- a\n- ", 2, 3},
+          {"- [a: 1]\n-", 2, 2},
+          {"\uFEFF-", 1, 2},
+          # 入力の先頭ではないBOMは、列に数える
+          {"# c\n\uFEFF", 2, 2},
+          {"- -", 1, 4},
+          {"?", 1, 2},
+          {"? a\n:", 2, 2},
+          {"", 1, 1},
+          {"a:\n  ", 2, 3},
+          {"a:\n", 2, 1},
+          {"a: 'x'\n", 2, 1},
+          {"a:\n  b: 'x'\n  ", 3, 3}
+        ],
+        content <- [
+          "- b",
+          "-",
+          "? b",
+          "'b': 1",
+          "\"b\" : 1",
+          "&x b: 1",
+          "!!str b: 1",
+          "[b]: 1",
+          "{b: 1}: 1"
+        ],
+        tab <- ["\t", "\t\t", "\t "],
+        ending <- ["", "\n", "\r\n"] do
+      yaml = "#{before}#{tab}#{content}#{ending}"
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Tab in the indentation: line #{line}, col #{col}"}
+    end
+
+    # エイリアスのキー
+    assert_raise Exyaml.ParseError, "Tab in the indentation: line 2, col 2", fn ->
+      Exyaml.loads("- &x a\n-\t*x : 1")
+    end
+
+    # 値も、マップやリストの要素より深く、空白で字下げする必要がある
+    for yaml <- ["a:\n\t'b'", "a:\n\t{b: 1}", "a:\n  b:\n \t[c]", "-\n\t&x b"] do
+      assert_raise Exyaml.ParseError, ~r/^Tab in the indentation: /, fn -> Exyaml.loads(yaml) end
+    end
+  end
+
+  test "an invalid value after a tab is an error, as after a space" do
+    for {content, message} <- [
+          {"]", "The sequence closing character doesn't match any opening character"},
+          {"}", "The mapping closing character doesn't match any opening character"},
+          {",", "Flow collection entry not allowed outside any flow collection"},
+          {"*x", "No anchor corresponds to alias \"x\""}
+        ],
+        {before, col} <- [{"-", 3}, {"", 2}] do
+      yaml = "#{before}\t#{content}\n"
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+      assert {yaml, Exception.message(error)} == {yaml, "#{message}: line 1, col #{col}"}
+    end
+  end
+
+  test "tabs in other places do not change" do
+    for {yaml, loaded} <- [
+          {"a: x\n  -\t'b'\n", %{"a" => "x -\t'b'"}},
+          {"a: x\n  \t'b'\n", %{"a" => "x 'b'"}},
+          {"a: 'x\n  -\t[b]'\n", %{"a" => "x -\t[b]"}},
+          {"a: |\n  -\t'b'\n  \t- c\n", %{"a" => "-\t'b'\n\t- c\n"}},
+          {"a: [\n\t'b',\n\t{c: 1}]\n", %{"a" => ["b", %{"c" => 1}]}},
+          {"a:\t'b'\n", %{"a" => "b"}},
+          # 引用符のないキー
+          {"-\ta: 1\n", [%{"a" => 1}]},
+          {"-\t-a: 1\n", [%{"-a" => 1}]},
+          {"-\t?a: 1\n", [%{"?a" => 1}]},
+          {"-\t: 1\n", [%{nil => 1}]}
+        ] do
+      assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
     end
   end
 end

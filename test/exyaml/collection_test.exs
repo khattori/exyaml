@@ -244,6 +244,8 @@ defmodule Exyaml.CollectionTest do
       for {yaml, loaded} <- [
             {"k:\n  - {a}\nl: 1\n", %{"k" => [%{"a" => nil}], "l" => 1}},
             {"k:\n  - {a} # c\nl: 1\n", %{"k" => [%{"a" => nil}], "l" => 1}},
+            {"k:\n  - [a: ]\nl: 1\n", %{"k" => [[%{"a" => nil}]], "l" => 1}},
+            {"k:\n  - [a: {b}]\nl: 1\n", %{"k" => [[%{"a" => %{"b" => nil}}]], "l" => 1}},
             {"k:\n  - {a, b: 1}\nl: 1\n", %{"k" => [%{"a" => nil, "b" => 1}], "l" => 1}},
             {"k:\n- !!set {a, b}\nl: 1\n", %{"k" => [MapSet.new(["a", "b"])], "l" => 1}},
             {"k:\n  - {a,\n     b}\nl: 1\n", %{"k" => [%{"a" => nil, "b" => nil}], "l" => 1}},
@@ -346,6 +348,8 @@ defmodule Exyaml.CollectionTest do
             {"'a'", "a"},
             {"|\n  a", "a\n"},
             {"[a]", ["a"]},
+            {"[a: 1]", [%{"a" => 1}]},
+            {"[[a: 1]]", [[%{"a" => 1}]]},
             {"[a,\n  b]", ["a", "b"]},
             {"{a: 1}", %{"a" => 1}},
             {"a: 1", %{"a" => 1}},

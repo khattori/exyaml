@@ -88,6 +88,13 @@ defmodule Exyaml.Loader do
   # 長い行でも時間がかからないように、行全体が正しい文字列かを調べるuを付けず、BOMはバイトで書く
   @re_blank_indent ~r/^(?:\xEF\xBB\xBF)?+[ \t]++(?=[#\r\n]|\z)/
 
+  # 行の始めの、空白と「- 」「? 」「: 」の並びにある、最初のタブの前と、タブから後ろの空白、次の文字
+  # 「-a」のような文字列と区別するため、「-」「?」「:」の後に空白以外の文字があれば、2文字にする
+  @re_tab_separator ~r/^((?:\xEF\xBB\xBF)?+ *+(?:[-?:] ++)*+[-?:]?+)(\t[ \t]*+)([-?:]\S|\S|)/
+
+  # @re_tab_separatorの「次の文字」がこれらなら、引用符のない文字列やキーではない
+  @not_plain ["", "-", "?", "'", "\"", "[", "]", "{", "}", ",", "&", "*", "!", "|", ">", "#"]
+
   # ディレクティブの名前。入力の先頭には、BOMがあってもよい
   @re_directive_name ~r/^\x{FEFF}?+%\K[^ \t\r\n]++/u
 
@@ -150,7 +157,7 @@ defmodule Exyaml.Loader do
   # lineは、パーサーに最初に渡す行の、入力の先頭から数えた行番号
   defp new_parser(source, copies, line) do
     parser = :yamerl_constr.new(source, @parser_options)
-    state = %{names: %{}, copies: copies, flow_depth: 0, prev: nil, last: nil}
+    state = %{names: %{}, copies: copies, flow_depth: 0, prev: nil, last: nil, tab: nil}
     # パーサーがトークンを渡す関数
     token_fun = parser |> yamerl_parser(:token_fun) |> number_anchors(state)
     yamerl_parser(parser, line: line, token_fun: token_fun)
@@ -168,6 +175,7 @@ defmodule Exyaml.Loader do
   # flow_depthは、「{」や「[」の深さ
   # lastは、アンカーを除く直前のトークンが、エイリアスなら{:alias, 名前}、ほかの値の終わりなら
   # :value（check_adjacent_value/2）
+  # tabは、空白に置き換えたタブの後の、値の位置とタブの列（replace_separator/3）
   # prevは、アンカーを除く直前のトークンが次のどれかなら、その種類と位置
   #
   #   :key         マップのキーの印
@@ -181,6 +189,9 @@ defmodule Exyaml.Loader do
       # 入力の大きさに応じて、複製できる数を増やす
       {:add_copies, count} ->
         number_anchors(fun, %{state | copies: state.copies + count})
+
+      {:tab, line, col, tab_col} ->
+        number_anchors(fun, %{state | tab: {line, col, tab_col}})
 
       {:yamerl_anchor, line, col, name} ->
         names = Map.update(state.names, name, 1, &(&1 + 1))
@@ -225,6 +236,7 @@ defmodule Exyaml.Loader do
         end
 
       token when is_tuple(token) ->
+        check_tab_indent(token, state.tab)
         check_nested_key(token, state.prev)
         check_adjacent_value(token, state.last)
 
@@ -246,6 +258,18 @@ defmodule Exyaml.Loader do
         fun.(request)
     end
   end
+
+  # タブの後が、「- 」や「? 」か、「'a': 1」のようなキーなら、タブで字下げしたコレクションになる
+  defp check_tab_indent(
+         {:yamerl_collection_start, line, col, _, :block, _},
+         {line, col, tab_col}
+       ),
+       do: raise_tab_error(line, tab_col)
+
+  defp check_tab_indent(_token, _tab), do: :ok
+
+  defp raise_tab_error(line, col),
+    do: raise(Exyaml.ParseError, message: "Tab in the indentation", line: line, col: col)
 
   # 状態が変わると、次のトークンを受け取る関数が返る
   defp pass_token(fun, token, state) do
@@ -401,7 +425,9 @@ defmodule Exyaml.Loader do
   defp do_stream(data, parser, line) do
     data = to_string(data)
     parser = add_copies(parser, byte_size(data))
-    data = rename_directive(parser, replace_tabs(parser, data, line))
+    data = replace_tabs(parser, data, line)
+    {parser, data} = replace_separator(parser, data, line)
+    data = rename_directive(parser, data)
 
     #
     # YAMLセパレータ毎に区切ってストリームの要素とする
@@ -455,6 +481,73 @@ defmodule Exyaml.Loader do
     else
       _ -> data
     end
+  end
+
+  #
+  # 「-」「?」「:」の後や、行の始めにあるタブを、空白に置き換える。パーサーと、行の入力を返す
+  #
+  # yamerl 0.10.0は、キーを置ける位置ではタブを読み飛ばさず、引用符のない文字列の始まりとみなす
+  # そのため、後の「'a'」や「[a]」などが、文字列の一部になる
+  #
+  # YAMLでは、タブは値の前の空白にはなるが、字下げにはならない。タブの後にキーや「- 」などがあれば、
+  # エラーにする（check_tab_indent/2）。引用符のないキーや「: 」なら、今までの結果を変えないように、そのままにする
+  #
+  defp replace_separator(parser, data, line) do
+    with [found, before, tabs, next] <- Regex.run(@re_tab_separator, data),
+         true <- next in @not_plain,
+         # 時間がかからないように、「[」や「{」の中なら、行を試しに読ませない
+         false <- inside_flow?(parser, unread_chars(parser)),
+         {:ok, col, coll_indent} <- separator_position(parser, before) do
+      # 行の始めのタブの前には、囲むコレクションより深い字下げが必要
+      if col <= coll_indent, do: raise_tab_error(line, col)
+
+      token_fun = yamerl_parser(parser, :token_fun)
+      token_fun = token_fun.({:tab, line, col + byte_size(tabs), col})
+      rest = binary_slice(data, byte_size(found)..-1//1)
+
+      {yamerl_parser(parser, token_fun: token_fun),
+       before <> String.duplicate(" ", byte_size(tabs)) <> next <> rest}
+    else
+      _ -> {parser, data}
+    end
+  end
+
+  #
+  # 行をbeforeまで入力した位置で、ブロック形式の値を置けるなら、{:ok, 次の文字の列, 必要な字下げ}を返す
+  #
+  # beforeが「-」などで終わるなら、文字列の途中などではなく、本当にその記号であることを確かめる
+  # その後の値は、記号より必ず深くなるので、必要な字下げは0とする
+  #
+  defp separator_position(parser, before) do
+    # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
+    {:continue, fed_parser} = :yamerl_constr.next_chunk(parser, before <> @spaces, false)
+    yamerl_parser(line: line, cur_coll: coll, tokens: queued, last_token: last) = fed_parser
+
+    # 残っている文字は、すべて補った空白。yamerlは、入力の先頭のBOMだけを列に数えない
+    [line: _line, column: end_col] = get_parser_pos(fed_parser)
+    col = end_col + length(get_parser_chars(fed_parser)) - byte_size(@spaces)
+    mark_col = col - 1
+
+    cond do
+      not match?(bcoll(), coll) ->
+        :error
+
+      String.ends_with?(before, ["-", "?", ":"]) ->
+        if match?({_name, ^line, ^mark_col}, List.first(queued, last)),
+          do: {:ok, col, 0},
+          else: :error
+
+      parsing_state(parser, before <> @spaces) == :next_token ->
+        {:ok, col, bcoll(coll, :indent)}
+
+      true ->
+        :error
+    end
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> :error
+  catch
+    {:yamerl_exception, _errors} -> :error
   end
 
   # dataを入力した後に、次のトークンを探しているか、「|」や「>」の文字列の途中か、そのほかか
@@ -901,10 +994,12 @@ defmodule Exyaml.Loader do
   end
 
   # まだ処理していない文字で閉じられる数より深く、「{」や「[」の中にいるかどうか
+  # 「[a: 1]」の中の組（single_mapping）は、リストと同じ「]」で閉じるので、数えない
   defp inside_flow?(parser, unread) do
     closers = Enum.count(unread, &(&1 in [?], ?}]))
 
     [get_parser_collection(parser) | get_parser_parents(parser)]
+    |> Stream.reject(&match?(fcoll(kind: :single_mapping), &1))
     |> Enum.take(closers + 1)
     |> Enum.all?(&match?(fcoll(), &1))
   end
