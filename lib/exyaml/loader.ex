@@ -36,7 +36,7 @@ defmodule Exyaml.Loader do
   # ---
   #
   @re_document_sep ~r/^---(?:\s|\z)/
-  @re_document_end ~r/^\.\.\.\s*\n/
+  @re_document_end ~r/^\.\.\.(?:\s+#.*)?\s*\n/
 
   #
   # Yamerl初期化

@@ -53,6 +53,12 @@ Examples are `"k:\n  {a}\nl: 1"` and `"? k\n: {a}\nl: 1"`. Write the empty value
 such as `{a: null}`, or write the collection directly after the key, such as `k: {a}`.
 ([#82](https://github.com/khattori/exyaml/issues/82))
 
+### Tag handles declared with `%TAG` cannot be used
+
+A `%TAG` line is ignored. A tag with a handle that it declares, such as `!e!str` after
+`%TAG !e! tag:yaml.org,2002:`, raises `Exyaml.ParseError`. Write the tag as `!!str` or
+`!<tag:yaml.org,2002:str>`. ([#86](https://github.com/khattori/exyaml/issues/86))
+
 ### Large flow collections are slow to load
 
 If the whole input is a flow collection, such as a large JSON document, the time to load it

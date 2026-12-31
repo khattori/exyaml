@@ -52,13 +52,29 @@ defmodule Exyaml.DirectiveTest do
           # 内容がなければ、文書はない
           {"", []},
           {"# c", []},
-          {"...\na: 1", [%{"a" => 1}]}
+          {"...\na: 1", [%{"a" => 1}]},
+          {"... # c\na: 1", [%{"a" => 1}]},
+          {"...\t#\na: 1", [%{"a" => 1}]}
         ],
         {before, first} <- [{"", []}, {"a: 1\n...\n", [%{"a" => 1}]}],
         rest <- ["", "\n"] do
       yaml = before <> directive <> "\n" <> content <> rest
       assert {yaml, Exyaml.loads_all(yaml)} == {yaml, first ++ docs}
     end
+  end
+
+  test "... with a comment ends the document like ... alone" do
+    for mark <- ["...", "... # c", "...\t#"] do
+      assert Exyaml.loads_all("a\n#{mark}\nb") == ["a", "b"]
+      assert Exyaml.loads_all("a: |\n  x\n#{mark}\nb") == [%{"a" => "x\n"}, "b"]
+
+      assert_raise Exyaml.ParseError, ~r/: line 1, col 4$/, fn ->
+        Exyaml.loads("a: \"x\n#{mark}\n  y\"")
+      end
+    end
+
+    # 「#」の前に空白がなければ、コメントではない
+    assert Exyaml.loads("a\n...# c\nb") == "a ...# c b"
   end
 
   test "text that starts with % is not a directive inside a document" do
