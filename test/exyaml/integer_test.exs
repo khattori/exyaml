@@ -1,6 +1,23 @@
 defmodule Exyaml.IntegerTest do
   use ExUnit.Case
 
+  defmodule StarNode do
+    # 「1」で始まり「x」か「1」で終わる値を文字列にする、yamerlのノードモジュール
+    def tags(), do: []
+
+    def try_construct_token(
+          constr,
+          node,
+          {:yamerl_scalar, _, _, _, _, _, [?1 | _] = text} = token
+        ) do
+      if List.last(text) in ~c"1x",
+        do: :yamerl_node_str.construct_token(constr, node, put_elem(token, 6, ~c"*" ++ text)),
+        else: :unrecognized
+    end
+
+    def try_construct_token(_constr, _node, _token), do: :unrecognized
+  end
+
   @no_digits ~w(+ 0x 0o -0x +0x -0o +0o)
 
   defp message(yaml),
@@ -123,13 +140,31 @@ defmodule Exyaml.IntegerTest do
     assert Exyaml.loads("2020-01-01T00:00:00.#{digits}Z") == ~U[2020-01-01 00:00:00.123456Z]
   end
 
+  test "modules in the global settings of yamerl also get long values" do
+    mods = :yamerl_app.get_param(:node_mods)
+    on_exit(fn -> :yamerl_app.set_param(:node_mods, mods) end)
+    :yamerl_app.set_param(:node_mods, [StarNode | mods])
+
+    for length <- [50, 100, 101, 500] do
+      ones = String.duplicate("1", length)
+
+      assert Exyaml.loads("- #{ones}\n- #{ones}x") == ["*" <> ones, "*" <> ones <> "x"]
+
+      assert Exyaml.loads("- #{ones}2\n- -#{ones}\n- #{ones}y") ==
+               [String.to_integer(ones <> "2"), -String.to_integer(ones), ones <> "y"]
+
+      assert Exyaml.loads("!!int #{ones}") == String.to_integer(ones)
+    end
+  end
+
   test "integers that are too large for Erlang are an error" do
     digits = String.duplicate("1", 1_100_000)
 
     # 上限は、OTPの版によって違う
     too_large? =
       try do
-        is_nil(String.to_integer(digits, 16))
+        String.to_integer(digits, 16)
+        false
       rescue
         SystemLimitError -> true
       end

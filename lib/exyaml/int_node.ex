@@ -33,7 +33,7 @@ defmodule Exyaml.IntNode do
       when text != [] and text in @no_digits,
       do: :yamerl_node_str.construct_token(constr, node, token)
 
-  # 整数でなければ、yamerlのyamerl_node_intに渡らないように、残る小数か文字列として処理する
+  # 後に続くモジュールを今までと同じ順に試し、yamerl_node_intだけを、速い変換に置き換える
   def try_construct_token(
         constr,
         node,
@@ -41,13 +41,19 @@ defmodule Exyaml.IntNode do
          [char | _] = text} = token
       )
       when char in ~c"+-0123456789" do
-    with true <- long?(text),
-         :error <- construct_long(token, text),
-         :unrecognized <- :yamerl_node_float.try_construct_token(constr, node, token) do
-      :yamerl_node_str.construct_token(constr, node, token)
+    if long?(text) do
+      constr
+      |> YamerlNode.modules_after(__MODULE__)
+      |> Enum.find_value(:unrecognized, fn module ->
+        result =
+          if module == :yamerl_node_int,
+            do: construct_long(token, text),
+            else: module.try_construct_token(constr, node, token)
+
+        if result != :unrecognized, do: result
+      end)
     else
-      false -> :unrecognized
-      finished -> finished
+      :unrecognized
     end
   end
 
@@ -60,7 +66,7 @@ defmodule Exyaml.IntNode do
 
   def construct_token(constr, node, {:yamerl_scalar, _, _, _, _, _, text} = token) do
     if long?(text) do
-      with :error <- construct_long(token, text), do: throw_error(token, @invalid)
+      with :unrecognized <- construct_long(token, text), do: throw_error(token, @invalid)
     else
       :yamerl_node_int.construct_token(constr, node, token)
     end
@@ -95,7 +101,7 @@ defmodule Exyaml.IntNode do
       value = sign * List.to_integer(digits, base)
       {:finished, {:yamerl_int, :yamerl_node_int, @tag_uri, pres, value}}
     else
-      :error
+      :unrecognized
     end
   rescue
     # Erlangの整数の上限を超えた場合
