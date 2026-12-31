@@ -73,13 +73,13 @@ defmodule Exyaml.Loader do
 
   # 付ける値がない可能性のある、タグとアンカー（行の始めと、引用符や括弧、エイリアスの後）
   # 「"' !a" !b」のように、引用符の中の「!」に続けて本当のタグがあることもあるため、先読みにする
-  @re_property_spot ~r/(?:^[ \t]*+|["'\]}][ \t]*+|\*[^\s,\[\]{}]++[ \t]++)(?=(&[^\s,\[\]{}]++|!(?:<[^>\s]*+>|[^\s,\[\]{}]*+)))/
+  @re_property_spot ~r/(?:^[ \t]*+|["'\]}][ \t]*+|\*[^\s,\[\]{}]++[ \t]++)(?=(&[^\s,\[\]{}]*+|!(?:<[^>\s]*+>|[^\s,\[\]{}]*+)))/
 
   # 行の始めにタグやアンカーがあれば、それらの後に、コメント以外の何かが続く行
   @re_leading_node ~r/^[ \t]*+(?:(?:&[^\s,\[\]{}]*+|!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))[ \t]*+)*+[^\s#]/
 
   # タグやアンカーが前にある可能性のあるエイリアス（行の始めと、タグやアンカーの後）と、その後の「:」
-  @re_alias_spot ~r/(?:^[ \t]*+|(?<![^\s,\[\]{}])[&!][^\s,\[\]{}]*+[ \t]++)(?=(\*[^\s,\[\]{}]++)[ \t]*+(:(?!\S))?)/
+  @re_alias_spot ~r/(?:^[ \t]*+|(?<![^\s,\[\]{}:])(?:&[^\s,\[\]{}]*+|!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))[ \t]++)(?=(\*[^\s,\[\]{}]++)[ \t]*+(:(?!\S))?)/
 
   # 空白だけの行と、コメントだけの行の、始まりの空白。入力の先頭には、BOMがあってもよい
   # 長い行でも時間がかからないように、行全体が正しい文字列かを調べるuを付けず、BOMはバイトで書く
@@ -567,11 +567,7 @@ defmodule Exyaml.Loader do
         if kind == :move do
           {:cont, {move_anchor(parser, binary_part(data, pos, detail)), stop}}
         else
-          # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
-          fed_parser = feed_spaces(parser)
-          token = last_token(fed_parser, binary_part(data, pos, stop - pos))
-
-          case misplaced(kind, token, fed_parser, detail) do
+          case check_spot(parser, kind, binary_part(data, pos, stop - pos), detail) do
             nil -> {:cont, {parser, stop}}
             error -> {:halt, error}
           end
@@ -588,32 +584,66 @@ defmodule Exyaml.Loader do
     {:yamerl_exception, _errors} -> nil
   end
 
+  defp check_spot(parser, kind, text, leading?) do
+    # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
+    parser = feed_spaces(parser)
+    misplaced(kind, last_token(parser, text), parser, leading?)
+  rescue
+    # 文字列の中の「!」などでは、空白を補うとエラーになることもある。残りの位置は調べる
+    _error -> nil
+  catch
+    {:yamerl_exception, _errors} -> nil
+  end
+
   # 終わった値のすぐ後のタグやアンカー
   # leading?は、行の始めにあり、後に何か続くかどうか
   defp misplaced(:property, {token, [], previous}, parser, leading?) when is_tuple(previous) do
     if (value_end?(previous) or elem(previous, 0) == :yamerl_alias) and
-         not new_key?(parser, token, previous, leading?),
+         not new_key?(parser, token, previous, leading?) and
+         not missing_space?(parser, previous),
        do: {"Unexpected #{property_name(token)} after a value", token}
   end
 
-  # エイリアスのすぐ前のタグやアンカー。前の行にあれば、エイリアスで始まるマップのものかもしれない
-  # leading?は、行の始めにあり、後に「:」が続くかどうか
-  defp misplaced(:alias, {token, [_ | _] = properties, _previous}, _parser, false) do
-    property = List.last(properties)
-    {"Unexpected #{property_name(property)} before alias \"#{elem(token, 3)}\"", property}
+  # エイリアスのすぐ前のタグやアンカー
+  # leading?は、行の始めにあり、後に「:」が続くかどうか。ブロック形式なら、前の行のタグやアンカーは、
+  # エイリアスで始まるマップのものかもしれない
+  defp misplaced(:alias, {token, [_ | _] = properties, _previous}, parser, leading?) do
+    property = properties |> Enum.filter(&same_entry?(parser, &1)) |> List.last()
+
+    if property != nil and not (leading? and not in_flow_collection?(parser)) and
+         not missing_space?(parser, token),
+       do: {"Unexpected #{property_name(property)} before alias \"#{elem(token, 3)}\"", property}
   end
 
   defp misplaced(_kind, _token, _parser, _leading?), do: nil
+
+  # 「{」の中では、「,」のトークンがないため、前の値のタグやアンカーではないかどうかを調べる
+  # 「,」の後なら、キーの候補の始まりが、今の要素の始まりになる
+  defp same_entry?(parser, token) do
+    yamerl_parser(waiting_for_kvpair: waiting?, ik_stack: [key | _]) = parser
+    impl_key(possible: possible?, line: line, col: col) = key
+
+    not (in_flow_collection?(parser) and waiting?) or
+      (possible? and token_position(token) >= {line, col})
+  end
+
+  # 「*x : 1」の空白を忘れた「*x: 1」かどうか。アンカーがないという、本来のエラーに任せる
+  defp missing_space?(parser, {:yamerl_alias, _line, _col, name}) do
+    anchors = :get_constr |> yamerl_parser(parser, :token_fun).() |> yamerl_constr(:anchors)
+
+    List.last(name) == ?: and
+      not Enum.any?(:dict.fetch_keys(anchors), &match?({^name, _number}, &1))
+  end
+
+  defp missing_space?(_parser, _token), do: false
 
   # 値の後のタグやアンカーが、次のキーのものかどうか
   defp new_key?(parser, token, previous, leading?) do
     collections = [get_parser_collection(parser) | get_parser_parents(parser)]
 
     if in_flow_collection?(parser) do
-      # 「,」の後なら真になる。「{a: 1, 'b' !!str : 2}」では、直前の値がキーの候補になっている
-      yamerl_parser(waiting_for_kvpair: waiting?, ik_stack: [key | _]) = parser
-      impl_key(possible: possible?, line: line, col: col) = key
-      waiting? and not (possible? and {line, col} <= token_position(previous))
+      # 「,」の後なら、直前の値は前の要素のものになる
+      not same_entry?(parser, previous)
     else
       leading? and
         Enum.any?(

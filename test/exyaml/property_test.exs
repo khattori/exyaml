@@ -20,6 +20,7 @@ defmodule Exyaml.PropertyTest do
       {"- 'b' &y !!str\n- 1", "Unexpected anchor \"y\" after a value: line 1, col 7"},
       {"- \"' !b\" !!str\n- 1", "Unexpected tag after a value: line 1, col 10"},
       {"- '[] &b' &y\n- 1", "Unexpected anchor \"y\" after a value: line 1, col 11"},
+      {"- 'b' &\n- 1", "Unexpected anchor \"\" after a value: line 1, col 7"},
       {"- [1] !!str\n- 2", "Unexpected tag after a value: line 1, col 7"},
       {"- {a: 1} &y\n- 2", "Unexpected anchor \"y\" after a value: line 1, col 10"},
       {"a: 'b' &y\nc: 1", "Unexpected anchor \"y\" after a value: line 1, col 8"},
@@ -51,7 +52,29 @@ defmodule Exyaml.PropertyTest do
       {"- &x 1\n- [!!str *x, 2]", "Unexpected tag before alias \"x\": line 2, col 4"},
       {"- &x 1\n- {a: &y *x, b: 2}", "Unexpected anchor \"y\" before alias \"x\": line 2, col 7"},
       {"- &x 1\n- !!str *x : 2", "Unexpected tag before alias \"x\": line 2, col 3"},
-      {"a: &x 1\nb: !!str *x\nc: 2", "Unexpected tag before alias \"x\": line 2, col 4"}
+      {"a: &x 1\nb: !!str *x\nc: 2", "Unexpected tag before alias \"x\": line 2, col 4"},
+      {"- &x 1\n- !<tag:yaml.org,2002:str> *x\n- 2",
+       "Unexpected tag before alias \"x\": line 2, col 3"},
+      {"- &x 1\n- &y !<tag:yaml.org,2002:str> *x\n- 2",
+       "Unexpected anchor \"y\" before alias \"x\": line 2, col 3"},
+      {"- &x 1\n- {\"a\":&y *x , b: 2}",
+       "Unexpected anchor \"y\" before alias \"x\": line 2, col 8"},
+      {"- &x 1\n- [\"a\":!!str *x , 2]", "Unexpected tag before alias \"x\": line 2, col 8"},
+      {"- &x 1\n- {\"' !d\":!<tag:yaml.org,2002:str> *x }",
+       "Unexpected tag before alias \"x\": line 2, col 11"},
+      {"- &x 1\n- {!!str\n  *x : 2}", "Unexpected tag before alias \"x\": line 2, col 4"},
+      {"- &x 1\n- {b: !!str\n  *x : 2}", "Unexpected tag before alias \"x\": line 2, col 7"},
+      {"- &x 1\n- {b: 1, !!str\n  *x : 2}", "Unexpected tag before alias \"x\": line 2, col 10"},
+      {"- &x 1\n- {b: &y ,\n  &z *x : 2}",
+       "Unexpected anchor \"z\" before alias \"x\": line 3, col 3"},
+      {"- &x 1\n- [&y\n  *x : 2]", "Unexpected anchor \"y\" before alias \"x\": line 2, col 4"}
+    ])
+  end
+
+  test "a missing space after an alias key is reported as such" do
+    assert_errors([
+      {"- &x 1\n- !!map\n  *x: 2", "No anchor corresponds to alias \"x:\": line 3, col 3"},
+      {"- &x 1\n- {*x: !!str 'b'}", "No anchor corresponds to alias \"x:\": line 2, col 4"}
     ])
   end
 
@@ -70,6 +93,11 @@ defmodule Exyaml.PropertyTest do
           {"- &x 1\n- !!map\n  *x : 2", [1, %{1 => 2}]},
           {"- &x 1\n- a: !!str\n  *x : 2", [1, %{"a" => "", 1 => 2}]},
           {"- !!str\n- &x\n- *x", ["", nil, nil]},
+          {"- &x 1\n- {k: &y ,\n  *x }", [1, %{"k" => nil, 1 => nil}]},
+          {"- &x 1\n- {k: !!str ,\n  *x\n  : 2}", [1, %{"k" => "", 1 => 2}]},
+          {"- &x 1\n- {k: !!str , *x : 2}", [1, %{"k" => "", 1 => 2}]},
+          {"- &x 1\n- !!set {a: !!null ,\n  *x }", [1, MapSet.new(["a", 1])]},
+          {"- &x 1\n- [&y ,\n  *x ]", [1, [nil, 1]]},
           {"- b !!str\n- \"c ' !!str\n  !!str\" # 'c' !!str", ["b !!str", "c ' !!str !!str"]},
           {"- |\n  'b' &y\n  !!str\n- 1", ["'b' &y\n!!str\n", 1]}
         ] do
