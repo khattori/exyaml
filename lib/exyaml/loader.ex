@@ -1,5 +1,23 @@
 defmodule Exyaml.Loader do
+  require Record
+
   @on_load :init
+
+  # yamerlの内部の状態（Erlangのレコード）を、項目の名前で読み書きするための定義
+  #
+  # yamerl_parser: パーサー、yamerl_constr: トークンから値を作る処理の状態
+  # bcoll: ブロック形式のコレクション、fcoll: フロー形式のコレクション
+  # impl_key: 「:」が続けばキーになる、キーの候補
+  for {file, names} <- [
+        {"yamerl_parser.hrl", [:yamerl_parser, :bcoll, :fcoll, :impl_key]},
+        {"yamerl_constr.hrl", [:yamerl_constr]}
+      ],
+      name <- names do
+    fields = Record.extract(name, from_lib: "yamerl/include/internal/" <> file)
+
+    # 必要なのは項目の並びだけなので、既定値は使わない。Elixirで扱えない既定値もある
+    Record.defrecordp(name, Keyword.keys(fields))
+  end
 
   # エラーの位置を示すための、読み込み元の情報
   @type source :: {:file, String.t()} | :string
@@ -106,15 +124,11 @@ defmodule Exyaml.Loader do
   # copiesは、エイリアスで複製できる値の数の残り
   # lineは、パーサーに最初に渡す行の、入力の先頭から数えた行番号
   defp new_parser(source, copies, line) do
-    parser = source |> :yamerl_constr.new(@parser_options) |> put_elem(9, line)
+    parser = :yamerl_constr.new(source, @parser_options)
+    state = %{names: %{}, copies: copies, flow_depth: 0, prev: nil}
     # パーサーがトークンを渡す関数
-    put_elem(
-      parser,
-      27,
-      parser
-      |> elem(27)
-      |> number_anchors(%{names: %{}, copies: copies, flow_depth: 0, prev: nil})
-    )
+    token_fun = parser |> yamerl_parser(:token_fun) |> number_anchors(state)
+    yamerl_parser(parser, line: line, token_fun: token_fun)
   end
 
   #
@@ -157,7 +171,7 @@ defmodule Exyaml.Loader do
         state = %{state | prev: nil}
 
         # 登録済みのアンカーの値。まだ終わっていないコレクションは含まれない
-        anchors = :get_constr |> fun.() |> elem(10)
+        anchors = :get_constr |> fun.() |> yamerl_constr(:anchors)
 
         case :dict.find(numbered, anchors) do
           {:ok, node} ->
@@ -264,8 +278,10 @@ defmodule Exyaml.Loader do
 
   defp check_nested_key(_token, _prev), do: :ok
 
-  defp add_copies(parser, count),
-    do: put_elem(parser, 27, elem(parser, 27).({:add_copies, count}))
+  defp add_copies(parser, count) do
+    token_fun = yamerl_parser(parser, :token_fun)
+    yamerl_parser(parser, token_fun: token_fun.({:add_copies, count}))
+  end
 
   # 値の数を、copiesから引く。負になったら、残りは数えない
   defp subtract_values(_node, copies) when copies < 0, do: copies
@@ -403,19 +419,21 @@ defmodule Exyaml.Loader do
     end
 
     # アンカーは、タグとともに、出力を待つトークンの先頭か、次のトークンに付けるものとして残っている
-    {newest, rest} = new_parser |> elem(28) |> Enum.split(2)
+    yamerl_parser(tokens: old_tokens, last_anchor: old_anchor, chars_idx: chars_idx) = new_parser
+    {newest, rest} = Enum.split(old_tokens, 2)
     tokens = Enum.map(newest, move) ++ rest
-    last_anchor = new_parser |> elem(33) |> move.()
+    last_anchor = move.(old_anchor)
 
-    if tokens == elem(new_parser, 28) and last_anchor == elem(new_parser, 33) do
+    if tokens == old_tokens and last_anchor == old_anchor do
       parser
     else
-      new_parser
-      |> put_elem(28, tokens)
-      |> put_elem(33, last_anchor)
-      # 補った空白の分だけ、位置を戻す
-      |> put_elem(10, col - byte_size(@spaces))
-      |> put_elem(8, elem(new_parser, 8) - byte_size(@spaces))
+      yamerl_parser(new_parser,
+        tokens: tokens,
+        last_anchor: last_anchor,
+        # 補った空白の分だけ、位置を戻す
+        col: col - byte_size(@spaces),
+        chars_idx: chars_idx - byte_size(@spaces)
+      )
     end
   rescue
     # 本来の処理の結果に任せる
@@ -467,7 +485,7 @@ defmodule Exyaml.Loader do
   defp close_failed_key(parser, _data, _colls, _result), do: parser
 
   defp close_colls(parser, colls),
-    do: Enum.reduce(colls, parser, &close_pending_key(elem(&1, 2), &2))
+    do: Enum.reduce(colls, parser, &close_pending_key(bcoll(&1, :indent), &2))
 
   # 値のない「? 」のキーで終わり、次の行で閉じるか、次の行のキーが続くマップ（内側から順に）
   defp pending_colls(parser, data) do
@@ -494,13 +512,13 @@ defmodule Exyaml.Loader do
 
     [get_parser_collection(parser) | get_parser_parents(parser)]
     |> Enum.take(closers + 1)
-    |> Enum.all?(&(elem(&1, 0) == :fcoll))
+    |> Enum.all?(&match?(fcoll(), &1))
   end
 
   defp pending_colls_now(parser, data) do
     indent = indent_of(data)
 
-    for {:bcoll, :mapping, coll_indent, key_index, _, _, value_index, _, _} = coll <-
+    for bcoll(kind: :mapping, indent: coll_indent, kidx: key_index, vidx: value_index) = coll <-
           [get_parser_collection(parser) | get_parser_parents(parser)],
         key_index > value_index,
         coll_indent > indent or (coll_indent == indent and not Regex.match?(@re_not_key, data)),
@@ -532,12 +550,12 @@ defmodule Exyaml.Loader do
 
   defp new_key?(parser, data, colls) do
     indent = indent_of(data)
-    {:bcoll, :mapping, _, _, pending_line, _, _, _, _} = List.last(colls)
+    bcoll(kind: :mapping, kline: pending_line) = List.last(colls)
 
     Enum.any?(
       [get_parser_collection(parser) | get_parser_parents(parser)],
       &match?(
-        {:bcoll, :mapping, ^indent, _, line, _, _, _, _} when line > pending_line,
+        bcoll(kind: :mapping, indent: ^indent, kline: line) when line > pending_line,
         &1
       )
     )
@@ -548,7 +566,7 @@ defmodule Exyaml.Loader do
     {[], parser} = parser_next(parser, line, [])
     # 補った行の分だけ、エラーの位置がずれないようにする
     [line: line_number, column: _col] = get_parser_pos(parser)
-    put_elem(parser, 9, line_number - 1 - String.length(@flush))
+    yamerl_parser(parser, line: line_number - 1 - String.length(@flush))
   end
 
   #
@@ -565,14 +583,15 @@ defmodule Exyaml.Loader do
     with true <- maybe_empty_value?(parser),
          false <- Regex.match?(@re_not_key, data),
          new_parser when is_tuple(new_parser) <- try_line(parser, ""),
-         [{:impl_key, true, _, _, _, _, _} = impl_key | rest] <- elem(new_parser, 24),
+         [impl_key(possible: true) = key | rest] <- yamerl_parser(new_parser, :ik_stack),
          :crash <- try_line(parser, data),
          [line: line, column: _col] = get_parser_pos(new_parser),
          new_parser =
-           new_parser
-           |> put_elem(24, [put_elem(impl_key, 1, false) | rest])
-           # 補った改行の分だけ、エラーの位置がずれないようにする
-           |> put_elem(9, line - String.length(@flush)),
+           yamerl_parser(new_parser,
+             ik_stack: [impl_key(key, possible: false) | rest],
+             # 補った改行の分だけ、エラーの位置がずれないようにする
+             line: line - String.length(@flush)
+           ),
          true <- try_line(new_parser, data) != :crash do
       new_parser
     else
@@ -588,7 +607,7 @@ defmodule Exyaml.Loader do
     ended? =
       match?(
         [token | _] when elem(token, 0) in [:yamerl_tag, :yamerl_anchor, :yamerl_collection_end],
-        elem(parser, 28)
+        yamerl_parser(parser, :tokens)
       )
 
     (ended? or Enum.any?(unread, &(&1 in [?&, ?!, ?}, ?]]))) and not inside_flow?(parser, unread)
@@ -724,26 +743,28 @@ defmodule Exyaml.Loader do
     {doc, parser |> get_parser_source() |> new_parser(copies, next_line)}
   end
 
-  defp get_parser_source(parser), do: elem(parser, 1)
+  defp get_parser_source(parser), do: yamerl_parser(parser, :source)
   # まだ処理していない入力（文字に変換する前と後）
-  defp get_parser_raw_data(parser), do: elem(parser, 3)
-  defp get_parser_chars(parser), do: elem(parser, 6)
+  defp get_parser_raw_data(parser), do: yamerl_parser(parser, :raw_data)
+  defp get_parser_chars(parser), do: yamerl_parser(parser, :chars)
 
   defp unread_chars(parser),
     do: get_parser_chars(parser) ++ :binary.bin_to_list(get_parser_raw_data(parser))
 
   # 解析中のコレクションと、それを囲むコレクション（内側から順に）
-  defp get_parser_collection(parser), do: elem(parser, 20)
-  defp get_parser_parents(parser), do: elem(parser, 19)
+  defp get_parser_collection(parser), do: yamerl_parser(parser, :cur_coll)
+  defp get_parser_parents(parser), do: yamerl_parser(parser, :parent_colls)
   # 解析中のコレクションが、フロー形式（「{」や「[」）かどうか
-  defp in_flow_collection?(parser), do: parser |> get_parser_collection() |> elem(0) == :fcoll
+  defp in_flow_collection?(parser), do: match?(fcoll(), get_parser_collection(parser))
 
   # 最後の値の位置から、その後に「:」が必要かどうか。「?」の次の行の、字下げのない「b」など
   defp key_required?(parser),
-    do: match?([{:impl_key, _, true, _, _, _, _} | _], elem(parser, 24))
+    do: match?([impl_key(required: true) | _], yamerl_parser(parser, :ik_stack))
 
-  defp get_parser_token(parser), do: elem(parser, 34)
-  defp get_parser_pos(parser), do: [line: parser |> elem(9), column: parser |> elem(10)]
+  defp get_parser_token(parser), do: yamerl_parser(parser, :last_token)
+
+  defp get_parser_pos(parser),
+    do: [line: yamerl_parser(parser, :line), column: yamerl_parser(parser, :col)]
 
   defp node_to_term({:yamerl_str, :yamerl_node_str, _tag, _pos, str}, _keys), do: to_string(str)
   defp node_to_term({:yamerl_int, :yamerl_node_int, _tag, _pos, int}, _keys), do: int
