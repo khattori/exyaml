@@ -4,6 +4,8 @@ defmodule Exyaml.SetNode do
   #
   # 値がすべてnullのマッピングなので、組み立てはyamerl_node_mapに任せる
 
+  alias Exyaml.YamerlNode
+
   # yamerl_nodes.hrlのノードに合わせて、モジュール、タグ、位置をこの順に置く
   @type node_record :: {:exyaml_set, module(), charlist(), list(), [tuple()]}
 
@@ -11,7 +13,7 @@ defmodule Exyaml.SetNode do
 
   def tags(), do: [@tag_uri]
 
-  def node_pres(node), do: elem(node, 3)
+  def node_pres(node), do: YamerlNode.pres(node)
 
   def construct_token(
         constr,
@@ -20,14 +22,13 @@ defmodule Exyaml.SetNode do
       ) do
     {:unfinished, node, is_leaf} = :yamerl_node_map.construct_token(constr, :undefined, token)
     # 続きのトークンも、このモジュールで受け取る
-    {:unfinished, put_elem(node, 1, __MODULE__), is_leaf}
+    {:unfinished, YamerlNode.put_module(node, __MODULE__), is_leaf}
   end
 
   def construct_token(_constr, :undefined, token) do
-    throw(
-      {:yamerl_parsing_error, :error, ~c"Invalid set", elem(token, 1), elem(token, 2), :not_a_set,
-       token, []}
-    )
+    [line: line, column: col] = :yamerl_constr.get_pres_details(token)
+
+    throw({:yamerl_parsing_error, :error, ~c"Invalid set", line, col, :not_a_set, token, []})
   end
 
   def construct_token(constr, node, token) do
@@ -44,7 +45,7 @@ defmodule Exyaml.SetNode do
 
   # 値を黙って捨てないように、エラーにする
   defp key({_key, value}) do
-    [line: line, column: col] = elem(value, 3)
+    [line: line, column: col] = YamerlNode.pres(value)
 
     throw(
       {:yamerl_parsing_error, :error, ~c"Invalid set, the key has a value", line, col, :not_a_set,

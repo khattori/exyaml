@@ -5,6 +5,8 @@ defmodule Exyaml.Timestamp do
   # yamerl_node_timestampは、日付を含むだけの文字列も日時と判定し、
   # 小数秒とタイムゾーンを無視するため、代わりに使う
 
+  alias Exyaml.YamerlNode
+
   # yamerl_nodes.hrlのノードに合わせて、モジュール、タグ、位置をこの順に置く
   @type node_record :: {:exyaml_timestamp, module(), charlist(), list(), value()}
   @type value :: Date.t() | Time.t() | NaiveDateTime.t() | DateTime.t()
@@ -13,7 +15,7 @@ defmodule Exyaml.Timestamp do
 
   def tags(), do: [@tag_uri]
 
-  def node_pres(node), do: elem(node, 3)
+  def node_pres(node), do: YamerlNode.pres(node)
 
   # タグもquoteもない文字列だけを調べる
   def try_construct_token(

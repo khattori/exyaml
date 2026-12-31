@@ -4,6 +4,8 @@ defmodule Exyaml.OmapNode do
   #
   # 1組だけのマッピングを並べたシーケンスなので、組み立てはyamerl_node_seqに任せる
 
+  alias Exyaml.YamerlNode
+
   # yamerl_nodes.hrlのノードに合わせて、モジュール、タグ、位置をこの順に置く
   @type node_record :: {:exyaml_omap, module(), charlist(), list(), [{tuple(), tuple()}]}
 
@@ -11,7 +13,7 @@ defmodule Exyaml.OmapNode do
 
   def tags(), do: [@tag_uri]
 
-  def node_pres(node), do: elem(node, 3)
+  def node_pres(node), do: YamerlNode.pres(node)
 
   def construct_token(
         constr,
@@ -20,13 +22,15 @@ defmodule Exyaml.OmapNode do
       ) do
     {:unfinished, node, is_leaf} = :yamerl_node_seq.construct_token(constr, :undefined, token)
     # 続きのトークンも、このモジュールで受け取る
-    {:unfinished, put_elem(node, 1, __MODULE__), is_leaf}
+    {:unfinished, YamerlNode.put_module(node, __MODULE__), is_leaf}
   end
 
   def construct_token(_constr, :undefined, token) do
+    [line: line, column: col] = :yamerl_constr.get_pres_details(token)
+
     throw(
-      {:yamerl_parsing_error, :error, ~c"Invalid ordered map", elem(token, 1), elem(token, 2),
-       :not_an_ordered_map, token, []}
+      {:yamerl_parsing_error, :error, ~c"Invalid ordered map", line, col, :not_an_ordered_map,
+       token, []}
     )
   end
 
@@ -43,7 +47,7 @@ defmodule Exyaml.OmapNode do
   defp pair({:yamerl_map, _module, _tag, _pres, [pair]}), do: pair
 
   defp pair(entry) do
-    [line: line, column: col] = elem(entry, 3)
+    [line: line, column: col] = YamerlNode.pres(entry)
     message = ~c"Invalid ordered map, an entry must be a mapping with one key"
 
     throw(
