@@ -54,6 +54,7 @@ defmodule Exyaml.Loader do
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
   @nested_key_message ~s(Unsupported or wrongly indented "? " after another "? ")
+  @empty_nested_key_message ~s(Unsupported ":" directly after "? ")
 
   # エイリアスで複製できる値の数。すべてのドキュメントの合計で、1バイト読むごとに1つ増やす
   #
@@ -103,7 +104,13 @@ defmodule Exyaml.Loader do
   defp new_parser(source, copies, line) do
     parser = source |> :yamerl_constr.new(@parser_options) |> put_elem(9, line)
     # パーサーがトークンを渡す関数
-    put_elem(parser, 27, parser |> elem(27) |> number_anchors(%{}, copies))
+    put_elem(
+      parser,
+      27,
+      parser
+      |> elem(27)
+      |> number_anchors(%{names: %{}, copies: copies, flow_depth: 0, prev: nil})
+    )
   end
 
   #
@@ -112,32 +119,45 @@ defmodule Exyaml.Loader do
   # yamerl 0.10.0は、コレクションが終わったときにアンカーを登録するため、「&x [&x 1]」では、
   # 後にある内側のアンカーが、外側のもので上書きされる
   #
-  # 入れ子になった「? 」のキーも、ここでエラーにする（nested_key?/2）
+  # 入れ子になった「? 」のキーも、ここでエラーにする（check_nested_key/2）
   #
   # namesは、名前ごとの、最後のアンカーの番号。copiesは、エイリアスで複製できる値の数の残り
-  # value_posは、アンカーを除く直前のトークンがマップの値の印なら、その位置
+  # flow_depthは、「{」や「[」の深さ
+  # prevは、アンカーを除く直前のトークンが次のどれかなら、その種類と位置
   #
-  defp number_anchors(fun, names, copies, value_pos \\ nil) do
+  #   :key         マップのキーの印
+  #   :empty_key   キーの印と同じ位置に補われた、空のキー
+  #   :value       マップの値の印
+  #   :inner_value 「? 」と同じ行で、補われた空のキーの後にある、マップの値の印
+  #   :inner_empty :inner_valueの印と同じ位置に補われた、空の値
+  #
+  defp number_anchors(fun, state) do
     fn
       # 入力の大きさに応じて、複製できる数を増やす
       {:add_copies, count} ->
-        number_anchors(fun, names, copies + count, value_pos)
+        number_anchors(fun, %{state | copies: state.copies + count})
 
       {:yamerl_anchor, line, col, name} ->
-        names = Map.update(names, name, 1, &(&1 + 1))
+        names = Map.update(state.names, name, 1, &(&1 + 1))
         token = {:yamerl_anchor, line, col, {name, names[name]}}
         # 値の印と、内側のマップの始まりの間にあることもある
-        pass_token(fun, token, names, copies, value_pos)
+        # アンカーの付いた空のキーは、補われたものではない
+        prev =
+          if match?({kind, _, _} when kind in [:value, :inner_value], state.prev), do: state.prev
 
-      {:yamerl_alias, line, col, name} ->
-        numbered = {name, names[name]}
+        pass_token(fun, token, %{state | names: names, prev: prev})
+
+      {:yamerl_alias, line, col, name} = token ->
+        check_nested_key(token, state.prev)
+        numbered = {name, state.names[name]}
+        state = %{state | prev: nil}
 
         # 登録済みのアンカーの値。まだ終わっていないコレクションは含まれない
         anchors = :get_constr |> fun.() |> elem(10)
 
         case :dict.find(numbered, anchors) do
           {:ok, node} ->
-            copies = subtract_values(node, copies)
+            copies = subtract_values(node, state.copies)
 
             if copies < 0,
               do:
@@ -147,27 +167,27 @@ defmodule Exyaml.Loader do
                   col: col
                 )
 
-            pass_token(fun, {:yamerl_alias, line, col, numbered}, names, copies)
+            pass_token(fun, {:yamerl_alias, line, col, numbered}, %{state | copies: copies})
 
           # 元の名前のまま渡して、yamerlのエラーにする
           :error ->
-            pass_token(fun, {:yamerl_alias, line, col, name}, names, copies)
+            pass_token(fun, {:yamerl_alias, line, col, name}, state)
         end
-
-      {:yamerl_mapping_value, line, col} = token ->
-        pass_token(fun, token, names, copies, {line, col})
 
       token when is_tuple(token) ->
-        if nested_key?(token, value_pos) do
-          {line, col} = value_pos
-          raise Exyaml.ParseError, message: @nested_key_message, line: line, col: col
-        end
+        check_nested_key(token, state.prev)
 
-        pass_token(fun, token, names, copies)
+        state = %{
+          state
+          | prev: position(token, state),
+            flow_depth: state.flow_depth + flow_change(token)
+        }
+
+        pass_token(fun, token, state)
 
       # 入力の終わり。結果のリストの先頭に、複製できる値の数の残りを加える
       :get_docs ->
-        [copies | fun.(:get_docs)]
+        [state.copies | fun.(:get_docs)]
 
       # 状態の取り出し
       request ->
@@ -176,24 +196,69 @@ defmodule Exyaml.Loader do
   end
 
   # 状態が変わると、次のトークンを受け取る関数が返る
-  defp pass_token(fun, token, names, copies, value_pos \\ nil) do
+  defp pass_token(fun, token, state) do
     case fun.(token) do
-      {:ok, fun} -> {:ok, number_anchors(fun, names, copies, value_pos)}
+      {:ok, fun} -> {:ok, number_anchors(fun, state)}
       :ok -> :ok
     end
   end
 
+  # フロー形式の「[? : 1]」なら正しい。「? 」のない空のキーは、「:」と同じ位置になる
+  defp position(
+         {:yamerl_mapping_value, line, col},
+         %{prev: {:empty_key, line, key_col}, flow_depth: 0}
+       )
+       when col > key_col,
+       do: {:inner_value, line, col}
+
+  defp position({:yamerl_mapping_value, line, col}, _state), do: {:value, line, col}
+  defp position({:yamerl_mapping_key, line, col}, _state), do: {:key, line, col}
+
+  # タグの付いた空のキーや値は、補われたものではない
+  defp position(
+         {:yamerl_scalar, line, col, {:yamerl_tag, _, _, {:non_specific, _}}, _, :plain, []},
+         %{prev: {kind, line, col}}
+       )
+       when kind in [:key, :inner_value],
+       do: {if(kind == :key, do: :empty_key, else: :inner_empty), line, col}
+
+  defp position(_token, _state), do: nil
+
+  defp flow_change({:yamerl_collection_start, _line, _col, _tag, :flow, _kind}), do: 1
+  defp flow_change({:yamerl_collection_end, _line, _col, :flow, _kind}), do: -1
+  defp flow_change(_token), do: 0
+
   #
-  # 「? 」の直後にある、「? 」で始まるブロック形式のマップかどうか
+  # 「? 」の直後にあるブロック形式のマップが、「? 」か空のキーで始まるなら、エラーにする
   #
   # yamerl 0.10.0は、内側の「? 」の前に値の印を補い、内側のマップを、キーではなく値として扱う
   # 補った印は、内側のマップの始まりと同じ位置になる。本物の「:」なら、同じ位置にはならない
   # 「? [a]」の次の行の「? 」を深く字下げした場合のように、不正なYAMLが当てはまることもある
   #
-  defp nested_key?({:yamerl_collection_start, line, col, _tag, :block, :mapping}, {line, col}),
-    do: true
+  defp check_nested_key(
+         {:yamerl_collection_start, line, col, _tag, :block, :mapping},
+         {kind, line, col}
+       )
+       when kind in [:value, :inner_value],
+       do: raise(Exyaml.ParseError, message: @nested_key_message, line: line, col: col)
 
-  defp nested_key?(_token, _value_pos), do: false
+  # 「? : 1」の「:」は、内側のマップの値の印だが、yamerl 0.10.0は、外側のマップのものとして扱う
+  # 入力が「? 」で終わる場合も、終わりの位置に値の印が補われる。そのときだけ、印がマップの
+  # 終わりより前にない
+  defp check_nested_key({:yamerl_scalar, line, col, _, _, _, []}, {:inner_value, line, col}),
+    do: :ok
+
+  defp check_nested_key(
+         {:yamerl_collection_end, end_line, end_col, :block, :mapping},
+         {:inner_empty, line, col}
+       )
+       when {end_line, end_col} <= {line, col},
+       do: :ok
+
+  defp check_nested_key(_token, {kind, line, col}) when kind in [:inner_value, :inner_empty],
+    do: raise(Exyaml.ParseError, message: @empty_nested_key_message, line: line, col: col)
+
+  defp check_nested_key(_token, _prev), do: :ok
 
   defp add_copies(parser, count),
     do: put_elem(parser, 27, elem(parser, 27).({:add_copies, count}))

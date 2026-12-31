@@ -312,6 +312,74 @@ defmodule Exyaml.CollectionTest do
     end
   end
 
+  describe "a block mapping that starts with an empty key directly after ?" do
+    test "raises a ParseError" do
+      for {yaml, line, col} <- [
+            {"? : 1\n: 2\n", 1, 3},
+            {"? : 1\n", 1, 3},
+            {"? :\n", 1, 3},
+            {"? :", 1, 3},
+            {"? : ", 1, 3},
+            {"? : # c", 1, 3},
+            {"- ? :", 1, 5},
+            {"? :\n: 2\n", 1, 3},
+            {"? :\na: 2\n", 1, 3},
+            {"? : !!str\n", 1, 3},
+            {"?   : 1\n: 2\n", 1, 5},
+            {"? :\n    1\n: 2\n", 1, 3},
+            {"? : 1\n  a: 2\n: 3\n", 1, 3},
+            {"? : [a]\n", 1, 3},
+            {"? : &x 1\n", 1, 3},
+            {"? : &x [1]\n", 1, 3},
+            {"a: &x 1\n? : *x\n", 2, 3},
+            {"- ? : 1\n  : 2\n", 1, 5},
+            {"k:\n  ? : 1\n  : 2\n", 2, 5},
+            {"a: 1\n? : 1\n: 2\n", 2, 3},
+            {"? a\n? : 1\n", 2, 3},
+            {"[a, {b: 1}]: 1\n? : 1\n", 2, 3},
+            {"!!set\n? :\n", 2, 3},
+            {"a\n---\n? : 1\n", 3, 3}
+          ] do
+        message = ~s(Unsupported ":" directly after "? ": line #{line}, col #{col})
+
+        assert_raise Exyaml.ParseError, message, fn ->
+          flunk(inspect({yaml, Exyaml.loads_all(yaml) |> Enum.to_list()}))
+        end
+      end
+    end
+
+    test "does not affect similar forms" do
+      for {yaml, loaded} <- [
+            {"? {: 1}\n: 2\n", %{%{nil => 1} => 2}},
+            {"? null: 1\n: 2\n", %{%{nil => 1} => 2}},
+            {"?\t: 1\n", %{%{nil => 1} => nil}},
+            {"? \"\" : 1\n: 2\n", %{%{"" => 1} => 2}},
+            {"? &x : 1\n: 2\n", %{%{nil => 1} => 2}},
+            {"? !!str : 1\n: 2\n", %{%{"" => 1} => 2}},
+            {"a: 1\n: 2\n", %{"a" => 1, nil => 2}},
+            {"a: 1\n&x : 2\n", %{"a" => 1, nil => 2}},
+            {"a: 1\n!!str : 2\n", %{"a" => 1, "" => 2}},
+            {"a: &x 1\n*x : 2\n", %{"a" => 1, 1 => 2}},
+            {"? ", %{nil => nil}},
+            {"?   ", %{nil => nil}},
+            {"? # :", %{nil => nil}},
+            {"- a: 1\n  ? ", [%{"a" => 1, nil => nil}]},
+            {"?\n: 1\n", %{nil => 1}},
+            {"? # : 1\n: 1\n", %{nil => 1}},
+            {"? &x\n: 1\n", %{nil => 1}},
+            {"?\na: 1\n", %{nil => nil, "a" => 1}},
+            {"? :a\n: 2\n", %{":a" => 2}},
+            {"? 'a\n  ? : 1'\n", %{"a ? : 1" => nil}},
+            {"? |\n  ? : 1\n", %{"? : 1\n" => nil}},
+            {"[? : 1, b]\n", [%{nil => 1}, "b"]},
+            {"{? : 1, a: 2}\n", %{nil => 1, "a" => 2}},
+            {"? [[a], ? : 1]\n: 2\n", %{[["a"], %{nil => 1}] => 2}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+  end
+
   describe "a block mapping that starts with ? directly after ?" do
     @nested ~s(Unsupported or wrongly indented "? " after another "? ")
 
