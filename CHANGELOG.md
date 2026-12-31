@@ -27,10 +27,10 @@ This file lists the changes that matter to users of Exyaml. While the version is
   collection with an empty value, such as `"{a}\nb: 1"`. Code that rescues `ArgumentError`
   for them has to rescue `Exyaml.ParseError`.
   ([#49](https://github.com/khattori/exyaml/issues/49))
-- Invalid escapes in double-quoted text raise `Exyaml.ParseError` with the position. Before,
-  an escape with a character that is not hexadecimal, such as `"\x0x"`, raised `ErlangError`,
-  and an escape for a character that does not exist in Unicode, such as `"\U00110000"`, raised
-  `UnicodeConversionError`. ([#42](https://github.com/khattori/exyaml/issues/42))
+- Invalid escapes in double-quoted text that raised `ErlangError`, such as `"\x0x"`, or
+  `UnicodeConversionError`, such as `"\U00110000"`, now raise `Exyaml.ParseError` with the
+  position. Escapes that are loaded as text, such as `"\q"`, do not change.
+  ([#42](https://github.com/khattori/exyaml/issues/42))
 
 ### Fixed
 

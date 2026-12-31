@@ -52,6 +52,16 @@ defmodule Exyaml.EscapeTest do
     end
   end
 
+  test "such an escape is a ParseError in a value with the tag for timestamps, too" do
+    for escape <- [~S(\U00110000), ~S(\uDE00), ~S(2020-01-01\U00110000)] do
+      yaml = ~s(a: !<tag:yamerl,2012:timestamp> "#{escape}")
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+      assert {yaml, Exception.message(error)} == {yaml, "Invalid timestamp: line 1, col 33"}
+    end
+
+    assert Exyaml.loads(~S(!<tag:yamerl,2012:timestamp> "\x32020-01-01")) == ~D[2020-01-01]
+  end
+
   test "valid escapes are loaded" do
     for {yaml, loaded} <- [
           {~S("\x41\u3042\U0001F600"), "Aあ😀"},
