@@ -1,6 +1,6 @@
 defmodule Exyaml.YamerlNode do
   @moduledoc false
-  # yamerlのノードの項目を、名前で読み書きする
+  # yamerlのノードと、ノードを作る処理の状態の項目を、名前で読み書きする
 
   require Record
 
@@ -13,6 +13,10 @@ defmodule Exyaml.YamerlNode do
   # 文字列のノード
   fields = Record.extract(:yamerl_str, from_lib: "yamerl/include/yamerl_nodes.hrl")
   Record.defrecordp(:yamerl_str, Keyword.keys(fields))
+
+  # トークンからノードを作る処理の状態
+  fields = Record.extract(:yamerl_constr, from_lib: "yamerl/include/internal/yamerl_constr.hrl")
+  Record.defrecordp(:yamerl_constr, Keyword.keys(fields))
 
   # 組み立て中のノード
   # 定義はyamerl_constr.hrlにあるが、?MODULEを使っているため、それを読み込むモジュールから取り出す
@@ -32,4 +36,10 @@ defmodule Exyaml.YamerlNode do
 
   # 組み立て中のノードの、続きのトークンを受け取るモジュールを変える
   def put_module(node, module), do: unfinished_node(node, module: module)
+
+  # moduleの後に試される、タグのない値を認識するモジュール。yamerlの全体の設定にあるものも含む
+  def modules_after(constr, module) do
+    [^module | rest] = constr |> yamerl_constr(:mods) |> Enum.drop_while(&(&1 != module))
+    rest
+  end
 end

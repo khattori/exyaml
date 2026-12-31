@@ -68,6 +68,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `Exyaml.ParseError`, because Exyaml does not know them. A document after a `%YAML` line whose
   major version is not 1, such as `%YAML 2.0`, also raises `Exyaml.ParseError`. Remove such lines
   if the document does not need them. ([#86](https://github.com/khattori/exyaml/issues/86))
+- A number with more than 100 consecutive digits, not counting zeros at its start, raises
+  `Exyaml.ParseError` in the version after `%YAML` or as the indentation indicator after `|` or
+  `>`. Such an indentation indicator is not valid YAML, but was accepted if the text was empty.
 
 ### Fixed
 
@@ -148,6 +151,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - A document with an unsupported version, such as `"%YAML 2.0\n---\na"`, raises
   `Exyaml.ParseError`. Before, the version was ignored. Every version 1.x is still loaded
   like version 1.2. ([#86](https://github.com/khattori/exyaml/issues/86))
+- Integers with many digits are loaded faster. Only the maximum size of integers in Erlang limits
+  the number of digits. A larger integer raises `Exyaml.ParseError` with its position.
 
 ## 0.7.0 (2026-12-31)
 
