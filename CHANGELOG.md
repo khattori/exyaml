@@ -53,8 +53,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#100](https://github.com/khattori/exyaml/issues/100))
 - A value that is not indented more than its key, which is not valid YAML, raises
   `Exyaml.ParseError`, as described under "Fixed". This includes inputs that were loaded as
-  intended, such as `"a:\n[1]\nc: 1"`. Indent the value. Lists with `- ` and text
-  with `|` or `>` can still start at the same column as the key.
+  intended, such as `"a:\n[1]\nc: 1"`. Indent the value. A tag or an anchor before
+  the value, as in `"a:\n!!map\n  b: 1"`, must also be indented or be on the line of the key.
+  Lists with `- ` and text with `|` or `>` can still start at the same column as the key.
   ([#102](https://github.com/khattori/exyaml/issues/102))
 
 ### Fixed
