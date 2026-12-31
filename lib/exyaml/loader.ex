@@ -279,24 +279,35 @@ defmodule Exyaml.Loader do
   # 処理したところで、アンカーの行番号を少し小さくする
   #
   defp feed_line(parser, data, doc) do
+    {parser, rest} =
+      feed_anchors(parser, data, fn parser, data ->
+        {[], parser} = parser_next(parser, data, [])
+        parser
+      end)
+
+    parser_next(parser, rest, doc)
+  end
+
+  # アンカーの後の「{」や「[」の前まで、関数feedで入力し、残りの入力とともに返す
+  defp feed_anchors(parser, data, feed) do
     {parser, start} =
       if String.contains?(data, "&"),
         do:
           @re_anchor
           |> Regex.scan(data, return: :index)
-          |> Enum.reduce({parser, 0}, &feed_anchor(&1, &2, data)),
+          |> Enum.reduce({parser, 0}, &feed_anchor(&1, &2, data, feed)),
         else: {parser, 0}
 
-    parser_next(parser, binary_part(data, start, byte_size(data) - start), doc)
+    {parser, binary_part(data, start, byte_size(data) - start)}
   end
 
-  # アンカーの後の「{」や「[」の前まで入力する。startは、次に入力する位置
-  defp feed_anchor([_anchor, {pos, length}, {bracket, 1}], {parser, start}, data) do
-    {[], parser} = parser_next(parser, binary_part(data, start, bracket - start), [])
+  # startは、次に入力する位置
+  defp feed_anchor([_anchor, {pos, length}, {bracket, 1}], {parser, start}, data, feed) do
+    parser = feed.(parser, binary_part(data, start, bracket - start))
     {move_anchor(parser, binary_part(data, pos, length)), bracket}
   end
 
-  defp feed_anchor(_no_bracket, acc, _data), do: acc
+  defp feed_anchor(_no_bracket, acc, _data, _feed), do: acc
 
   #
   # 入力の最後が、アンカーと、その後のbetween（タグと空白）なら、アンカーの行番号を少し小さくする
@@ -391,9 +402,11 @@ defmodule Exyaml.Loader do
   defp pending_colls(parser, data) do
     # yamerlは末尾の数文字を処理せずに待つことがあり、その中に「?」や「:」があると、今の状態だけでは
     # 分からない。時間がかからないように、値のないキーがありうる場合だけ、残りを処理させてみる
+    unread = get_parser_chars(parser) ++ :binary.bin_to_list(get_parser_raw_data(parser))
+
     maybe_pending? =
-      ?? in get_parser_chars(parser) or get_parser_raw_data(parser) =~ "?" or
-        pending_colls_now(parser, data) != []
+      not inside_flow?(parser, unread) and
+        (?? in unread or pending_colls_now(parser, data) != [])
 
     with true <- maybe_pending?,
          parser when is_tuple(parser) <- try_line(parser, ""),
@@ -402,6 +415,15 @@ defmodule Exyaml.Loader do
     else
       _ -> []
     end
+  end
+
+  # まだ処理していない文字で閉じられる数より深く、「{」や「[」の中にいるかどうか
+  defp inside_flow?(parser, unread) do
+    closers = Enum.count(unread, &(&1 in [?], ?}]))
+
+    [get_parser_collection(parser) | get_parser_parents(parser)]
+    |> Enum.take(closers + 1)
+    |> Enum.all?(&(elem(&1, 0) == :fcoll))
   end
 
   defp pending_colls_now(parser, data) do
@@ -417,10 +439,16 @@ defmodule Exyaml.Loader do
   # 行の最初の文字の位置（1から始まる）
   defp indent_of(data), do: byte_size(data) - byte_size(String.trim_leading(data, " ")) + 1
 
-  # 1行を試しに読ませる。yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続ける
+  # 1行を、feed_line/3と同じように試しに読ませる
+  # yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続ける
   defp try_line(parser, data) do
-    {:continue, parser} = :yamerl_constr.next_chunk(parser, data <> @flush, false)
-    parser
+    feed = fn parser, data ->
+      {:continue, parser} = :yamerl_constr.next_chunk(parser, data, false)
+      parser
+    end
+
+    {parser, rest} = feed_anchors(parser, data, feed)
+    feed.(parser, rest <> @flush)
   rescue
     _error in [ArgumentError, FunctionClauseError] -> :crash
     _error -> :error

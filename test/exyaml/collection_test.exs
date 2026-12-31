@@ -229,6 +229,34 @@ defmodule Exyaml.CollectionTest do
       end
     end
 
+    test "can be followed by a line with anchors inside a flow collection" do
+      for {yaml, loaded} <- [
+            {"?\nb: &x [&y 1]\nc: *x\n", %{nil => nil, "b" => [1], "c" => [1]}},
+            {"?\nb: [&x [], *x]\n", %{nil => nil, "b" => [[], []]}},
+            {"?\nb: &x {&y c: 1}\nd: *y\n", %{nil => nil, "b" => %{"c" => 1}, "d" => "c"}},
+            {"? &k\n&x [&y c]: 1\nd: *x\ne: *k\n",
+             %{nil => nil, ["c"] => 1, "d" => ["c"], "e" => nil}},
+            {"? a\nb: &x [&y 1]\nc: *y\n", %{"a" => nil, "b" => [1], "c" => 1}},
+            {"k:\n  ?\nb: &x [&y 1]\n", %{"k" => %{nil => nil}, "b" => [1]}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "is not looked for inside a flow collection" do
+      # 字下げのない行が続いても、字下げがある場合と同じくらいの処理量で読める
+      [flat, indented] =
+        for indent <- ["", "  "] do
+          yaml = "? [a,\n" <> String.duplicate(indent <> "[b], c,\n", 1_000) <> indent <> "d]\n"
+          {:reductions, before} = Process.info(self(), :reductions)
+          assert [{[_ | _], nil}] = yaml |> Exyaml.loads() |> Map.to_list()
+          {:reductions, later} = Process.info(self(), :reductions)
+          later - before
+        end
+
+      assert flat < indented * 1.5
+    end
+
     test "does not change a tagged key that continues on the next line" do
       for {yaml, loaded} <- [
             {"? !!str 'a\nb: c'\n: 1\n", %{"a b: c" => 1}},
