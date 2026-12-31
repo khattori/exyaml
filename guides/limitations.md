@@ -38,9 +38,6 @@ a set like in the last item.
   %{%{"a" => 1} => nil}
   ```
 
-- If a key that starts with `? ` has no value and is followed by an ordinary key of the same
-  mapping, such as `"? a\nb: 1"`, `Exyaml.ParseError` is raised. Add a line with `:` after
-  the first key. ([#57](https://github.com/khattori/exyaml/issues/57))
 - A block style `!!set` directly after `? `, such as `"? !!set\n  ? a"`, raises
   `Exyaml.ParseError`, and so does a `!!map` whose first key starts with `? `. Write them in
   flow style, such as `? !!set {a}`.

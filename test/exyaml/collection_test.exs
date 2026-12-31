@@ -138,6 +138,111 @@ defmodule Exyaml.CollectionTest do
     end
   end
 
+  describe "a key without a value that is followed by an ordinary key" do
+    test "is loaded with the value nil" do
+      for {yaml, loaded} <- [
+            {"? 1\nb: 2\n", %{1 => nil, "b" => 2}},
+            {"? 1\nb: 2", %{1 => nil, "b" => 2}},
+            {"? a\n\n# c\nb: 1\n", %{"a" => nil, "b" => 1}},
+            {"? a\r\nb: 1\r\n", %{"a" => nil, "b" => 1}},
+            {"? a\nb:\n  - 1\n? c\nd: 2\n", %{"a" => nil, "b" => [1], "c" => nil, "d" => 2}},
+            {"!!set\n? a\nb:\n", MapSet.new(["a", "b"])},
+            {"k:\n  ? a\n  b: 1\nl: 2\n", %{"k" => %{"a" => nil, "b" => 1}, "l" => 2}},
+            {"- ? a\n  b: 1\n- c\n", [%{"a" => nil, "b" => 1}, "c"]},
+            {"x\n---\n? a\nb: 1\n", ["x", %{"a" => nil, "b" => 1}]}
+          ] do
+        assert {yaml, load_one_or_all(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "can be of any type" do
+      for {key, loaded} <- [
+            {"'a'", "a"},
+            {"|\n  a", "a\n"},
+            {"[a]", ["a"]},
+            {"[a,\n  b]", ["a", "b"]},
+            {"{a: 1}", %{"a" => 1}},
+            {"a: 1", %{"a" => 1}},
+            {"- a", ["a"]},
+            {"- a\n  -", ["a", nil]},
+            {"- &x", [nil]},
+            {"- ? a", [%{"a" => nil}]},
+            {"!!str", ""}
+          ] do
+        yaml = "? #{key}\nb: 2\n"
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, %{loaded => nil, "b" => 2}}
+      end
+    end
+
+    test "can be followed by all kinds of keys" do
+      for {key, loaded} <- [
+            {"'b'", "b"},
+            {"[b]", ["b"]},
+            {"{b: 1}", %{"b" => 1}},
+            {"&x b", "b"},
+            {"&x [b]", ["b"]},
+            {"!!str 1", "1"},
+            {"?b", "?b"},
+            {"-b", "-b"}
+          ],
+          {first, first_loaded} <- [{"a", "a"}, {"", nil}] do
+        yaml = "? #{first}\n#{key}: 2\n"
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, %{first_loaded => nil, loaded => 2}}
+      end
+    end
+
+    test "is kept if the key is empty" do
+      for {yaml, loaded} <- [
+            {"?\na: 1\n", %{nil => nil, "a" => 1}},
+            {"?\na: 1", %{nil => nil, "a" => 1}},
+            {"? # c\n\na: 1\n", %{nil => nil, "a" => 1}},
+            {"? &x\na: 1\n", %{nil => nil, "a" => 1}},
+            {"x: 1\n?\na: 1\n", %{nil => nil, "a" => 1, "x" => 1}},
+            {"k:\n  ?\n  a: 1\n", %{"k" => %{nil => nil, "a" => 1}}},
+            {"!!set\n?\na:\n", MapSet.new([nil, "a"])}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "does not change what is read correctly" do
+      for {yaml, loaded} <- [
+            {"?\n: 1\na: 2\n", %{nil => 1, "a" => 2}},
+            {"?\n- a\nb: 1\n", %{["a"] => nil, "b" => 1}},
+            {"? a\n: b\nc: 1\n", %{"a" => "b", "c" => 1}},
+            {"? a\n: \nc: 1\n", %{"a" => nil, "c" => 1}},
+            {"? a\n:\nc: 1\n", %{"a" => nil, "c" => 1}},
+            {"k:\n  ? a\n  :\nc: 1\n", %{"k" => %{"a" => nil}, "c" => 1}},
+            {"? 'a\nb': 1\n", %{%{"a b" => 1} => nil}},
+            {"? \"a\nb: c\"\n", %{"a b: c" => nil}},
+            {"? a\n  b\n: 1\n", %{"a b" => 1}},
+            {"? |\n  a\n  b: 1\n", %{"a\nb: 1\n" => nil}}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
+    test "does not change the errors after it" do
+      for {yaml, message} <- [
+            {"? a\nb: 1\nc: ]\n", ~r/closing character.*: line 3, col 4$/},
+            {"?\nb: 1\nc: ]\n", ~r/closing character.*: line 3, col 4$/},
+            {"? a\nb: ]\n", ~r/closing character.*: line 2, col 4$/},
+            {"? a\nb\n", ~r/^Expected .*: line 2, col 1$/},
+            {"?\nb\nb: 1\n", ~r/line \d/},
+            {"? a\nb: \f\n", ~r/^Invalid character found: line \d$/}
+          ] do
+        assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+      end
+    end
+
+    defp load_one_or_all(yaml) do
+      case Exyaml.loads_all(yaml) |> Enum.to_list() do
+        [document] -> document
+        documents -> documents
+      end
+    end
+  end
+
   describe "a block mapping that starts with ? directly after ?" do
     @nested ~s(Unsupported or wrongly indented "? " after another "? ")
 

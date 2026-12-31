@@ -50,6 +50,9 @@ defmodule Exyaml.Loader do
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
   @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{])?)/
 
+  # 同じ深さにあっても、マップのふつうのキーで始まらない行
+  @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
+
   @nested_key_message ~s(Unsupported or wrongly indented "? " after another "? ")
 
   # エイリアスで複製できる値の数。すべてのドキュメントの合計で、1バイト読むごとに1つ増やす
@@ -340,42 +343,81 @@ defmodule Exyaml.Loader do
   end
 
   #
-  # 次の行の字下げが戻って閉じるマップの最後が、値のない「? 」のキーなら、値を補う
+  # 値のない「? 」のキーの後に、同じマップのふつうのキーか、字下げが戻る行が続くなら、値を補う
   #
-  # yamerl 0.10.0は、このような行に「b: 」のようなキーがあると、ArgumentErrorになる
-  # セットの後にキーが続く場合に起きる。値を省かずに「:」だけの行があれば、正しく読める
-  # 読める入力の結果を変えないように、必ずArgumentErrorになる場合だけ補う
+  # yamerl 0.10.0は、このような行に「b: 」のようなキーがあると、FunctionClauseErrorや
+  # ArgumentErrorになるか、空のキーを失う。値を省かずに「:」だけの行があれば、正しく読める
+  # 読める入力の結果を変えないように、必ずそうなる場合で、補えば読める場合だけ補う
   #
   defp close_pending_keys(parser, data) do
-    with [_ | _] = indents <- pending_key_indents(parser, data),
-         true <- argument_error?(parser, data) do
-      Enum.reduce(indents, parser, &close_pending_key/2)
+    with [_ | _] = colls <- pending_colls(parser, data),
+         true <- key_lost?(try_line(parser, data), colls),
+         new_parser = Enum.reduce(colls, parser, &close_pending_key(elem(&1, 2), &2)),
+         false <- try_line(new_parser, data) == :crash do
+      new_parser
     else
       _ -> parser
     end
+  rescue
+    # 値を補えない場合は、本来の処理の結果に任せる
+    Exyaml.ParseError -> parser
   end
 
-  # 値のない「? 」のキーで終わり、次の行で閉じるマップの、字下げの位置（内側から順に）
-  defp pending_key_indents(parser, data) do
-    for {:bcoll, :mapping, indent, key_index, _, _, value_index, _, _} <-
+  # 値のない「? 」のキーで終わり、次の行で閉じるか、次の行のキーが続くマップ（内側から順に）
+  defp pending_colls(parser, data) do
+    # yamerlは末尾の数文字を処理せずに待つことがあり、その中に「?」や「:」があると、今の状態だけでは
+    # 分からない。時間がかからないように、値のないキーがありうる場合だけ、残りを処理させてみる
+    maybe_pending? =
+      ?? in get_parser_chars(parser) or get_parser_raw_data(parser) =~ "?" or
+        pending_colls_now(parser, data) != []
+
+    with true <- maybe_pending?,
+         parser when is_tuple(parser) <- try_line(parser, ""),
+         false <- key_required?(parser) do
+      pending_colls_now(parser, data)
+    else
+      _ -> []
+    end
+  end
+
+  defp pending_colls_now(parser, data) do
+    indent = indent_of(data)
+
+    for {:bcoll, :mapping, coll_indent, key_index, _, _, value_index, _, _} = coll <-
           [get_parser_collection(parser) | get_parser_parents(parser)],
         key_index > value_index,
-        indent > indent_of(data),
-        do: indent
+        coll_indent > indent or (coll_indent == indent and not Regex.match?(@re_not_key, data)),
+        do: coll
   end
 
   # 行の最初の文字の位置（1から始まる）
   defp indent_of(data), do: byte_size(data) - byte_size(String.trim_leading(data, " ")) + 1
 
-  # yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続けて試す
-  defp argument_error?(parser, data) do
-    :yamerl_constr.next_chunk(parser, data <> @flush, false)
-    false
+  # 1行を試しに読ませる。yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続ける
+  defp try_line(parser, data) do
+    {:continue, parser} = :yamerl_constr.next_chunk(parser, data <> @flush, false)
+    parser
   rescue
-    ArgumentError -> true
-    _error -> false
+    _error in [ArgumentError, FunctionClauseError] -> :crash
+    _error -> :error
   catch
-    {:yamerl_exception, _errors} -> false
+    {:yamerl_exception, _errors} -> :error
+  end
+
+  # 値を補わないと、エラーになるか、値のないまま次のキーに進むかどうか
+  defp key_lost?(:crash, _colls), do: true
+  defp key_lost?(:error, _colls), do: false
+
+  defp key_lost?(parser, colls) do
+    {:bcoll, :mapping, indent, _, key_line, _, _, _, _} = List.last(colls)
+
+    Enum.any?(
+      [get_parser_collection(parser) | get_parser_parents(parser)],
+      &match?(
+        {:bcoll, :mapping, ^indent, _, new_key_line, _, _, _, _} when new_key_line > key_line,
+        &1
+      )
+    )
   end
 
   defp close_pending_key(indent, parser) do
@@ -522,6 +564,11 @@ defmodule Exyaml.Loader do
   defp get_parser_parents(parser), do: elem(parser, 19)
   # 解析中のコレクションが、フロー形式（「{」や「[」）かどうか
   defp in_flow_collection?(parser), do: parser |> get_parser_collection() |> elem(0) == :fcoll
+
+  # 最後の値の位置から、その後に「:」が必要かどうか。「?」の次の行の、字下げのない「b」など
+  defp key_required?(parser),
+    do: match?([{:impl_key, _, true, _, _, _, _} | _], elem(parser, 24))
+
   defp get_parser_token(parser), do: elem(parser, 34)
   defp get_parser_pos(parser), do: [line: parser |> elem(9), column: parser |> elem(10)]
 
