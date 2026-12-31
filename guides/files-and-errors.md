@@ -72,7 +72,6 @@ raised:
 |---|---|
 | Invalid YAML, an unsupported tag, [too many values copied by aliases](limitations.md#aliases-can-copy-a-limited-number-of-values), or a file that is not in UTF-8 | `Exyaml.ParseError` |
 | A string that is not in UTF-8 | `IO.StreamError` |
-| A number or boolean after a `%YAML 1.1` line without a following `---`, as described in the [known limitations](limitations.md#some-syntax-errors-are-not-raised-as-parseerror) | `FunctionClauseError` |
 | Valid YAML with [some flow collections that cannot be loaded](limitations.md#some-flow-collections-with-an-empty-value-cannot-be-loaded) | `Exyaml.ParseError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
 | The file cannot be opened, or a temporary file for the output cannot be created | `File.Error` |
@@ -99,12 +98,8 @@ rescue
   error in [
     Exyaml.ParseError,
     Exyaml.DocumentError,
-    IO.StreamError,
-    FunctionClauseError
+    IO.StreamError
   ] ->
     {:error, Exception.message(error)}
 end
 ```
-
-The last exception is needed because of a
-[known limitation](limitations.md#some-syntax-errors-are-not-raised-as-parseerror).

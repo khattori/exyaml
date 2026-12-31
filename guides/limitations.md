@@ -53,6 +53,12 @@ Examples are `"k:\n  {a}\nl: 1"` and `"? k\n: {a}\nl: 1"`. Write the empty value
 such as `{a: null}`, or write the collection directly after the key, such as `k: {a}`.
 ([#82](https://github.com/khattori/exyaml/issues/82))
 
+### Tag handles declared with `%TAG` cannot be used
+
+A `%TAG` line is ignored. A tag with a handle that it declares, such as `!e!str` after
+`%TAG !e! tag:yaml.org,2002:`, raises `Exyaml.ParseError`. Write the tag as `!!str` or
+`!<tag:yaml.org,2002:str>`. ([#86](https://github.com/khattori/exyaml/issues/86))
+
 ### Large flow collections are slow to load
 
 If the whole input is a flow collection, such as a large JSON document, the time to load it
@@ -82,13 +88,6 @@ position can change, and line numbers do not count the lines removed from the st
 Deeply nested collections are slow even with `--- `, and so are some other inputs with many
 brackets, aliases or tags on one line. Limit the size of input that you do not trust before
 you load it.
-
-### Some syntax errors are not raised as `ParseError`
-
-A number or boolean after a `%YAML 1.1` line without a following `---` raises
-`FunctionClauseError`. ([#48](https://github.com/khattori/exyaml/issues/48))
-
-[Files, streams and errors](files-and-errors.md#errors) shows how to handle them.
 
 ### Multiple documents are not loaded lazily
 
