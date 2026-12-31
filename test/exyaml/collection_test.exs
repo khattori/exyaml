@@ -175,6 +175,19 @@ defmodule Exyaml.CollectionTest do
       end
     end
 
+    test "belongs to the next key if the key is an anchored collection" do
+      for {yaml, loaded} <- [
+            {"a: !!str\n&y !!seq [b]: *y\n", %{"a" => "", ["b"] => ["b"]}},
+            {"a: !!str\n&y !!seq []: *y\n", %{"a" => "", [] => []}},
+            {"a: !!str\n&y !!seq [&z b]: [*y, *z]\n", %{"a" => "", ["b"] => [["b"], "b"]}},
+            {"a: !!str &x\n&y !!map {b: *x}: *y\n", %{"a" => "", %{"b" => ""} => %{"b" => ""}}},
+            {"a:\n  !!str\n&y\t!!seq [b]: *y\n", %{"a" => "", ["b"] => ["b"]}},
+            {"- !!map\n  &y !!map {b: 1}: *y\n", [%{%{"b" => 1} => %{"b" => 1}}]}
+          ] do
+        assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+      end
+    end
+
     test "belongs to the first key of a nested mapping" do
       for {yaml, loaded} <- [
             {"a: !!map\n  !!str b: 1\n", %{"a" => %{"b" => 1}}},

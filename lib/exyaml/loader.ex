@@ -75,7 +75,7 @@ defmodule Exyaml.Loader do
   @anchor_line_scale 1.0e-9
 
   # タグで始まる行。タグの前に、アンカーがあってもよい
-  @re_tagged_line ~r/^( *+(?:&[^\s,\[\]{}]++[ \t]++)?+)(!.*)$/s
+  @re_tagged_line ~r/^( *+(?:&[^\s,\[\]{}]++([ \t]++))?+)(!.*)$/s
 
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
@@ -631,11 +631,11 @@ defmodule Exyaml.Loader do
   # 二重のタグではなく、本当の誤りがエラーになる
   #
   defp requeue_tag(parser, data) do
-    with [_, before, tagged] <- Regex.run(@re_tagged_line, data),
+    with [_, before, blanks, tagged] <- Regex.run(@re_tagged_line, data),
          # 時間がかからないように、待っているタグがなければ、行を試しに読ませない
          true <- pending_tag?(try_line(parser, "")),
          :error <- try_line(parser, data),
-         new_parser = parser |> feed_before_tag(before) |> requeue_last_tag(),
+         new_parser = parser |> feed_before_tag(before, blanks, data) |> requeue_last_tag(),
          true <- try_line(new_parser, tagged) != :crash do
       {new_parser, tagged}
     else
@@ -665,13 +665,17 @@ defmodule Exyaml.Loader do
   end
 
   # 付ける値を待っているタグは、出力を待つトークンの中に残っていることもある
-  defp pending_tag?(yamerl_parser(last_tag: tag, tokens: tokens)),
-    do: tag != :undefined or Enum.any?(tokens, &(elem(&1, 0) == :yamerl_tag))
+  # 「[」や「{」の中では、付け終わったタグも残っているため、時間がかからないように、トークンは調べない
+  defp pending_tag?(yamerl_parser(last_tag: tag, tokens: tokens) = parser) do
+    tag != :undefined or
+      (not match?(fcoll(), get_parser_collection(parser)) and
+         Enum.any?(tokens, &(elem(&1, 0) == :yamerl_tag)))
+  end
 
   defp pending_tag?(_failed), do: false
 
   # 行のタグの前まで入力する
-  defp feed_before_tag(parser, before) do
+  defp feed_before_tag(parser, before, blanks, data) do
     parser = feed_spaces(parser)
     # 前の行の値は、もうキーにはならない（end_implicit_key/2と同じ）
     # 後に「:」が必要な値なら、不正な入力なので、そのままにする
@@ -679,7 +683,11 @@ defmodule Exyaml.Loader do
     key = impl_key(key, possible: key_required?(parser))
     parser = yamerl_parser(parser, ik_stack: [key | rest])
     {:continue, parser} = :yamerl_constr.next_chunk(parser, before, false)
-    feed_spaces(parser)
+
+    # 「&y !!seq [b]:」のアンカーが、中の値に付かないようにする（feed_anchors/3と同じ）
+    if blanks != "" and match?([_, _, _], Regex.run(@re_anchor, data)),
+      do: move_anchor(parser, blanks),
+      else: feed_spaces(parser)
   end
 
   # yamerlが処理せずに待っている末尾の数文字を、空白を補って処理させる。残る文字は、すべて補った空白
