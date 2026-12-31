@@ -61,10 +61,13 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - Content after a directive such as `%YAML 1.2` without a `---` line between them, which is not
   valid YAML, raises `Exyaml.ParseError`. This includes inputs that were loaded as intended, such
   as `"%YAML 1.2\na: 1"`. Add a `---` line after the directives. Code that rescues
-  `FunctionClauseError` for `%YAML 1.1` has to rescue `Exyaml.ParseError`. Tag handles that
-  `%TAG` declares were only recognized without the `---` line, so they cannot be used anymore
-  ([#86](https://github.com/khattori/exyaml/issues/86)): write `!!str` instead of `!e!str`.
+  `FunctionClauseError` for `%YAML 1.1` has to rescue `Exyaml.ParseError`.
   ([#48](https://github.com/khattori/exyaml/issues/48))
+- `%TAG` and `%YAML` lines before `---` are no longer ignored, as described under "Fixed". If
+  `%TAG` declares `!!` with another prefix than `tag:yaml.org,2002:`, tags such as `!!str` raise
+  `Exyaml.ParseError`, because Exyaml does not know them. A `%YAML` line whose major version is
+  not 1, such as `%YAML 2.0`, also raises `Exyaml.ParseError`. Remove such lines if the document
+  does not need them. ([#86](https://github.com/khattori/exyaml/issues/86))
 
 ### Fixed
 
@@ -138,6 +141,13 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - A document that starts with a byte order mark and a directive is loaded correctly also after a
   line such as `... # end`. Before, the directive was loaded as text.
   ([#48](https://github.com/khattori/exyaml/issues/48))
+- Tag handles that `%TAG` declares can be used in the document after the next `---` line. For
+  example, `"%TAG !e! tag:yaml.org,2002:\n---\na: !e!str 1"` is loaded as `%{"a" => "1"}`
+  instead of raising an error.
+  ([#86](https://github.com/khattori/exyaml/issues/86))
+- A document with an unsupported version, such as `"%YAML 2.0\n---\na"`, raises
+  `Exyaml.ParseError`. Before, the version was ignored. Every version 1.x is still loaded
+  like version 1.2. ([#86](https://github.com/khattori/exyaml/issues/86))
 
 ## 0.7.0 (2026-12-31)
 

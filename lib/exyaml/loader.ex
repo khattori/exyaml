@@ -112,6 +112,12 @@ defmodule Exyaml.Loader do
     :yamerl_reserved_directive
   ]
 
+  # %TAGの定義のうち、使う文字数
+  #
+  # エラーメッセージなどが長くならないようにする。Exyamlが対応するタグは、どれもこれより短いため、
+  # 切り詰めても、対応していないタグが、対応するタグに変わることはない
+  @tag_prefix_limit 100
+
   # 「:」で始まる行
   @re_value_line ~r/^ *+:(?:\s|$)/
 
@@ -162,12 +168,13 @@ defmodule Exyaml.Loader do
   end
 
   defp stream_start(io_device, source),
-    do: {io_device, new_parser(source, @copy_limit, 1), 1}
+    do: {io_device, new_parser(source, @copy_limit, 1, nil), 1}
 
   # copiesは、エイリアスで複製できる値の数の残り
   # lineは、パーサーに最初に渡す行の、入力の先頭から数えた行番号
-  defp new_parser(source, copies, line) do
-    parser = :yamerl_constr.new(source, @parser_options)
+  # directivesは、このパーサーで読むドキュメントのディレクティブ（add_directive/2）
+  defp new_parser(source, copies, line, directives) do
+    parser = :yamerl_constr.new(source, directive_options(directives) ++ @parser_options)
 
     state = %{
       names: %{},
@@ -176,13 +183,36 @@ defmodule Exyaml.Loader do
       prev: nil,
       last: nil,
       tab: nil,
-      directive?: false
+      directives: nil
     }
 
     # パーサーがトークンを渡す関数
     token_fun = parser |> yamerl_parser(:token_fun) |> number_anchors(state)
     yamerl_parser(parser, line: line, token_fun: token_fun)
   end
+
+  # ディレクティブを、yamerlの設定に変える
+  #
+  # yamerl 0.10.0は、対応していない版を指定すると、エラーにする
+  # 1.xなら、今までどおり、指定がない場合と同じように読む。%YAML 1.1をそのまま渡すと、
+  # 数値や真偽値が、対応していない別の種類になる
+  defp directive_options(nil), do: []
+
+  defp directive_options(%{tags: tags, version: {major, _minor} = version}) when major != 1,
+    do: [default_tags: Map.to_list(tags), doc_version: version]
+
+  defp directive_options(%{tags: tags}), do: [default_tags: Map.to_list(tags)]
+
+  # 同じ名前の%TAGや、複数の%YAMLがあれば、yamerlと同じように、最後のものを使う
+  defp add_directive(token, nil), do: add_directive(token, %{tags: %{}, version: nil})
+
+  defp add_directive({:yamerl_tag_directive, _line, _col, handle, prefix}, directives),
+    do: put_in(directives.tags[handle], Enum.take(prefix, @tag_prefix_limit))
+
+  defp add_directive({:yamerl_yaml_directive, _line, _col, version}, directives),
+    do: %{directives | version: version}
+
+  defp add_directive(_unknown, directives), do: directives
 
   #
   # アンカーの名前に番号を付けて、同じ名前のアンカーを区別し、複製する値の数を数える
@@ -197,7 +227,7 @@ defmodule Exyaml.Loader do
   # lastは、アンカーを除く直前のトークンが、エイリアスなら{:alias, 名前}、ほかの値の終わりなら
   # :value（check_adjacent_value/2）
   # tabは、空白に置き換えたタブの後の、値の位置とタブの列（replace_separator/3）
-  # directive?は、ディレクティブがあったかどうか
+  # directivesは、ディレクティブがあれば、その内容（add_directive/2）
   # prevは、アンカーを除く直前のトークンが次のどれかなら、その種類と位置
   #
   #   :key         マップのキーの印
@@ -260,12 +290,12 @@ defmodule Exyaml.Loader do
       token when elem(token, 0) in @directive_tokens ->
         # yamerlは、ディレクティブでは状態を変えないため、新しい関数を返さない
         :ok = fun.(token)
-        {:ok, number_anchors(fun, %{state | directive?: true})}
+        {:ok, number_anchors(fun, %{state | directives: add_directive(token, state.directives)})}
 
       # 「---」の行ではパーサーを作り直すので、ディレクティブの後に「---」がない場合だけ
       #
       # YAMLとして不正。%YAML 1.1があると、yamerlは数値や真偽値を、対応していない別の種類にする
-      {:yamerl_doc_start, line, col, _version, _tags} when state.directive? ->
+      {:yamerl_doc_start, line, col, _version, _tags} when state.directives != nil ->
         raise Exyaml.ParseError,
           message: ~s(Missing "---" after a directive),
           line: line,
@@ -285,9 +315,9 @@ defmodule Exyaml.Loader do
 
         pass_token(fun, token, state)
 
-      # 入力の終わり。結果のリストの先頭に、複製できる値の数の残りを加える
+      # 入力の終わり。結果のリストの先頭に、次のパーサーに引き継ぐものを加える
       :get_docs ->
-        [state.copies | fun.(:get_docs)]
+        [{state.copies, state.directives} | fun.(:get_docs)]
 
       # 状態の取り出し
       request ->
@@ -432,8 +462,8 @@ defmodule Exyaml.Loader do
 
   defp subtract_values(_scalar, copies), do: copies - 1
 
-  # 入力が終わると、パーサーの代わりに、複製できる値の数の残りが入る
-  defp stream_next({_io_device, copies, _line}) when is_integer(copies), do: {:halt, :ok}
+  # 入力が終わると、パーサーの代わりに、次のパーサーに引き継ぐものが入る
+  defp stream_next({_io_device, {_copies, _directives}, _line}), do: {:halt, :ok}
 
   defp stream_next({io_device, parser, line}) do
     {doc, parser} =
@@ -470,11 +500,12 @@ defmodule Exyaml.Loader do
     #
     cond do
       Regex.match?(@re_document_sep, data) ->
-        {doc, parser} = parser_restart(parser, "", line)
+        # ディレクティブは、次の「---」のドキュメントだけに効く
+        {doc, parser} = parser_restart(parser, "", line, true)
         feed_line(parser, data, doc)
 
       document_end?(parser, data) ->
-        parser_restart(parser, data, line + 1)
+        parser_restart(parser, data, line + 1, false)
 
       true ->
         key = required_key(parser, data)
@@ -1436,12 +1467,12 @@ defmodule Exyaml.Loader do
           {doc, check_warnings(parser, new_parser, data)}
 
         #
-        # doc が nilの場合、最後の入力として、解析結果と、複製できる値の数の残りを返す
+        # doc が nilの場合、最後の入力として、解析結果と、次のパーサーに引き継ぐものを返す
         #
-        [copies | result_doc] ->
+        [carried | result_doc] ->
           # 新しいパーサーは返らないので、最後の数文字で見つかる警告は、試して調べる
           check_multi_line_keys(parser, data)
-          {result_doc, copies}
+          {result_doc, carried}
       end
     rescue
       FunctionClauseError ->
@@ -1609,10 +1640,12 @@ defmodule Exyaml.Loader do
 
   #
   # 解析処理を終了し、解析結果と、next_lineの行から始める新しいパーサを返す
+  # keep_directives?なら、それまでのディレクティブを、新しいパーサーに引き継ぐ
   #
-  defp parser_restart(parser, last_data, next_line) do
-    {doc, copies} = parser_next(parser, last_data, nil)
-    {doc, parser |> get_parser_source() |> new_parser(copies, next_line)}
+  defp parser_restart(parser, last_data, next_line, keep_directives?) do
+    {doc, {copies, directives}} = parser_next(parser, last_data, nil)
+    directives = if keep_directives?, do: directives
+    {doc, parser |> get_parser_source() |> new_parser(copies, next_line, directives)}
   end
 
   defp get_parser_source(parser), do: yamerl_parser(parser, :source)

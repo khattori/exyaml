@@ -1,5 +1,5 @@
 defmodule Exyaml.DirectiveTest do
-  # ディレクティブの後に「---」がない入力（#48）
+  # ディレクティブの後に「---」がない入力（#48）と、ディレクティブの効果（#86）
   use ExUnit.Case, async: true
 
   @directives ["%YAML 1.1", "%YAML 1.2", "%TAG ! tag:x,2000:", "%FOO bar", "%日本"]
@@ -97,5 +97,110 @@ defmodule Exyaml.DirectiveTest do
     assert Exyaml.loads("a\n%FOO") == "a %FOO"
     assert Exyaml.loads("a: b\n %YAML 1.1") == %{"a" => "b %YAML 1.1"}
     assert Exyaml.loads("a: |\n  %YAML 1.1\n  1") == %{"a" => "%YAML 1.1\n1"}
+  end
+
+  test "%TAG declares a tag handle for the next document" do
+    for {tag, content, value} <- [
+          {"!e!str", "1", "1"},
+          {"!e!int", "'1'", 1},
+          {"!e!set", "{a, b}", MapSet.new(["a", "b"])},
+          {"!e!binary", "YQ==", "a"},
+          {"!e!str", "&x 1", "1"}
+        ],
+        yaml_content <- ["#{tag} #{content}", "&y #{tag} #{content}"],
+        {handle, prefix, suffix_from} <- [
+          {"!e!", "tag:yaml.org,2002:", "!e!"},
+          {"!", "tag:yaml.org,2002:", "!"},
+          {"!!", "tag:yaml.org,2002:", "!!"},
+          {"!a-1!", "tag:yaml.org,2002:", "!a-1!"}
+        ],
+        not (yaml_content =~ "&y" and content =~ "&x"),
+        {before, after_} <- [{"", "\n"}, {"%YAML 1.1\n", "\n# c\n\n"}, {"%FOO\n", " # c\n"}],
+        break <- ["\n", "\r\n"] do
+      node = String.replace(yaml_content, "!e!", suffix_from)
+
+      for {start, term} <- [
+            {"--- #{node}", value},
+            {"---\na: #{node}\n", %{"a" => value}},
+            {"---\n- #{node}\n- 1\n", [value, 1]}
+          ] do
+        yaml =
+          String.replace(before <> "%TAG #{handle} #{prefix}" <> after_ <> start, "\n", break)
+
+        assert {yaml, Exyaml.loads_all(yaml)} == {yaml, [term]}
+      end
+    end
+
+    # 途中までの名前と、続けて書いた複数の定義
+    yaml = "%TAG !a! tag:yaml.org,2002:s\n%TAG !b! tag:yaml.org,2002:\n---\n[!a!tr 1, !b!str 2]"
+    assert Exyaml.loads(yaml) == ["1", "2"]
+
+    # 同じ名前の定義が複数あれば、最後のもの
+    yaml = "%TAG !a! tag:x,2000:\n%TAG !a! tag:yaml.org,2002:\n---\n!a!str 1"
+    assert Exyaml.loads(yaml) == "1"
+  end
+
+  test "a tag handle declared with %TAG replaces the default one" do
+    for {handle, tag} <- [{"!!", "!!str"}, {"!e!", "!e!str"}, {"!", "!str"}] do
+      yaml = "%TAG #{handle} tag:example.com,2000:\n---\na: #{tag} 1"
+
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert Exception.message(error) ==
+               ~s(Tag "tag:example.com,2000:str" unrecognized by any module: line 3, col 4)
+    end
+
+    # タグのない値と、「!」だけのタグには影響しない
+    for handle <- ["!", "!!"] do
+      yaml = "%TAG #{handle} tag:example.com,2000:\n---\n[1, true, a, ! 1, {b: null}]"
+      assert Exyaml.loads(yaml) == [1, true, "a", "1", %{"b" => nil}]
+    end
+  end
+
+  test "a tag handle declared with %TAG is only valid in one document" do
+    directive = "%TAG !e! tag:yaml.org,2002:\n"
+
+    for next <- ["---\n", "...\n", "...\n---\n", "...\n%FOO\n---\n"] do
+      yaml = directive <> "--- !e!str 1\n" <> next
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all(yaml <> "!e!str 1") end
+      assert Exception.message(error) =~ ~s(Tag handle "!e!" never declared: line )
+
+      assert ["1" | _] = Exyaml.loads_all(yaml <> "!!str 1")
+    end
+
+    # 「---」の前に「...」があれば、文書はなく、定義も終わる
+    error =
+      assert_raise Exyaml.ParseError, fn -> Exyaml.loads(directive <> "...\n!e!str 1") end
+
+    assert Exception.message(error) == ~s(Tag handle "!e!" never declared: line 3, col 1)
+    assert Exyaml.loads("%YAML 2.0\n...\na") == "a"
+
+    yaml = directive <> "--- !e!str 1\n...\n" <> directive <> "--- !e!str 2"
+    assert Exyaml.loads_all(yaml) == ["1", "2"]
+  end
+
+  test "a long prefix in %TAG is shortened in error messages" do
+    prefix = "tag:example.com,2000:" <> String.duplicate("a", 100_000)
+    assert Exyaml.loads("%TAG !e! #{prefix}\n---\n!!str 1") == "1"
+
+    yaml = "%TAG !e! #{prefix}\n---\n!e!str 1"
+    error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+    assert Exception.message(error) =~ "unrecognized by any module: line 3, col 1"
+    assert String.length(Exception.message(error)) < 200
+  end
+
+  test "%YAML with an unsupported major version is an error" do
+    for version <- ["2.0", "3.1", "0.9"],
+        {before, lines} <- [{"", 0}, {"a\n...\n", 2}] do
+      yaml = before <> "%YAML #{version}\n---\na"
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all(yaml) end
+      assert Exception.message(error) =~ "Version #{version} not supported ("
+      assert Exception.message(error) =~ "line #{2 + lines}, col 1"
+    end
+
+    for version <- ["1.0", "1.1", "1.2", "1.3"] do
+      yaml = "%YAML #{version}\n---\n[1, 1.5, yes, true, 0o17, 017, ~]"
+      assert Exyaml.loads(yaml) == [1, 1.5, "yes", true, 15, 17, nil]
+    end
   end
 end
