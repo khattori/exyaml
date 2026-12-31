@@ -13,6 +13,12 @@ This file lists the changes that matter to users of Exyaml. While the version is
   in `"? &x\nb: 1\nc: *x"` is now `nil` instead of `"b"`, and `"? !!seq\n[b]: 1"` raises
   `Exyaml.ParseError`, because an empty value is not a sequence.
   ([#57](https://github.com/khattori/exyaml/issues/57))
+- A `:` directly after `? ` on the same line, such as `"? : 1\n: 2"`, raises
+  `Exyaml.ParseError` instead of returning a wrong result. In YAML, the key is the mapping
+  `{null: 1}`, but the result was `%{nil => 2}`, without the `1`. Write the key as `{: 1}` or
+  `null: 1` instead. Version 0.2.1 or earlier wrote this form for a map with the key `nil`
+  inside a key, and no version could load it correctly.
+  ([#71](https://github.com/khattori/exyaml/issues/71))
 
 ### Fixed
 

@@ -27,7 +27,7 @@ bytes of a binary or an integer, count as another value. The limit cannot be cha
 ### Some keys that start with `? ` cannot be loaded
 
 Exyaml does not write these forms, except that version 0.4.0 or earlier wrote a set inside
-a set like in the last item.
+a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
 
 - If a key that starts with `? ` is itself a block mapping whose first key starts with
   `? `, such as `"? ? a\n  : 1"`, `Exyaml.ParseError` is raised. Write the inner mapping in
@@ -38,6 +38,9 @@ a set like in the last item.
   %{%{"a" => 1} => nil}
   ```
 
+- If the inner block mapping starts with an empty key, such as `"? : 1"` or `"?\n  : 1"`,
+  `Exyaml.ParseError` is raised, too. Write the inner mapping in flow style, such as
+  `? {: 1}`, or write the key as `null`, such as `? null: 1`.
 - A block style `!!set` directly after `? `, such as `"? !!set\n  ? a"`, raises
   `Exyaml.ParseError`, and so does a `!!map` whose first key starts with `? `. Write them in
   flow style, such as `? !!set {a}`.
