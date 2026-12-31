@@ -45,10 +45,14 @@ defmodule Exyaml.Loader do
   # 同じ目的で、行を終わらせない場合に使う空白
   @spaces "    "
 
-  # アンカーと、括弧までの間（タグと空白）、「{」か「[」
+  # アンカーと、その後のタグと空白、次の文字
+  # 次の文字は、「{」か「[」か、値が空のときに続きうる文字（行の終わり、「#」「,」「:」など）だけ
   # 長い行でも時間がかからないように、一致しなかった部分を何度も調べない書き方にする
   # 引用符の中の「&」に続けて本当のアンカーがあることもあるため、間の部分は先読みにする
-  @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{])?)/
+  @re_anchor ~r/&[^\s,\[\]{}]*+(?=((?:[ \t]++!(?:<[^>\s]*+>|[^\s,\[\]{}]*+))?+[ \t]*+)([\[{\]},:#\r\n])?)/
+
+  # move_anchor/2で、アンカーの行番号に掛ける数。10億行までは、必ず1より小さくなる
+  @anchor_line_scale 1.0e-9
 
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
@@ -340,8 +344,9 @@ defmodule Exyaml.Loader do
   # 1行をパーサーに入力する
   #
   # yamerl 0.10.0は、「&x {」や「&x [」のように同じ行にあるアンカーを、コレクションではなく、
-  # その後の最初のスカラーに付ける。アンカーが前の行にあれば正しいので、「{」や「[」の前まで
-  # 処理したところで、アンカーの行番号を少し小さくする
+  # その後の最初のスカラーに付ける。また、「a: &x」のように値が空なら、補った値の位置がアンカー
+  # より前になるため、アンカーを空の値ではなく、その後のスカラーに付ける
+  # アンカーが前の行にあれば正しいので、その後の文字の前まで処理したところで、行番号を小さくする
   #
   defp feed_line(parser, data, doc) do
     {parser, rest} =
@@ -353,7 +358,7 @@ defmodule Exyaml.Loader do
     parser_next(parser, rest, doc)
   end
 
-  # アンカーの後の「{」や「[」の前まで、関数feedで入力し、残りの入力とともに返す
+  # アンカーの後の、@re_anchorの「次の文字」の前まで、関数feedで入力し、残りの入力とともに返す
   defp feed_anchors(parser, data, feed) do
     {parser, start} =
       if String.contains?(data, "&"),
@@ -367,17 +372,18 @@ defmodule Exyaml.Loader do
   end
 
   # startは、次に入力する位置
-  defp feed_anchor([_anchor, {pos, length}, {bracket, 1}], {parser, start}, data, feed) do
-    parser = feed.(parser, binary_part(data, start, bracket - start))
-    {move_anchor(parser, binary_part(data, pos, length)), bracket}
+  defp feed_anchor([_anchor, {pos, length}, {next, _}], {parser, start}, data, feed) do
+    parser = feed.(parser, binary_part(data, start, next - start))
+    {move_anchor(parser, binary_part(data, pos, length)), next}
   end
 
-  defp feed_anchor(_no_bracket, acc, _data, _feed), do: acc
+  defp feed_anchor(_other, acc, _data, _feed), do: acc
 
   #
-  # 入力の最後が、アンカーと、その後のbetween（タグと空白）なら、アンカーの行番号を少し小さくする
+  # 入力の最後が、アンカーと、その後のbetween（タグと空白）なら、アンカーの行番号を小さくする
   #
-  # エラーの位置に使われることがあるため、切り上げれば元に戻るように、0.5だけ小さくする
+  # 空の値の位置は、前の行にある「:」などの位置になることもあるため、どの行よりも小さくする
+  # エラーの位置に使われることがあるため、original_line/1で元に戻せるようにする
   # yamerlは末尾の数文字を処理せずに待つことがあるため、空白を補って処理させる
   # 文字列やコメントの中などで、アンカーがなければ、補う前のパーサーを返す
   #
@@ -390,7 +396,7 @@ defmodule Exyaml.Loader do
 
     move = fn
       {:yamerl_anchor, ^line, anchor_col, name} when anchor_col + 1 + length(name) == name_end ->
-        {:yamerl_anchor, line - 0.5, anchor_col, name}
+        {:yamerl_anchor, line * @anchor_line_scale, anchor_col, name}
 
       token ->
         token
@@ -653,6 +659,9 @@ defmodule Exyaml.Loader do
     end
   end
 
+  defp original_line(line) when is_float(line), do: round(line / @anchor_line_scale)
+  defp original_line(line), do: line
+
   defp raise_parse_error({:yamerl_parsing_error, :error, emesg, line, col, _err, tok, _extra}) do
     [line: line, column: col] =
       if tok == :undefined,
@@ -660,7 +669,7 @@ defmodule Exyaml.Loader do
         else: :yamerl_constr.get_pres_details(tok)
 
     # move_anchor/2で小さくした行番号を元に戻す
-    line = if is_float(line), do: ceil(line), else: line
+    line = original_line(line)
     raise Exyaml.ParseError, message: emesg, line: line, col: col
   end
 
