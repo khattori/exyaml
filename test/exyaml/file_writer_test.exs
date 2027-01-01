@@ -495,6 +495,55 @@ defmodule Exyaml.FileWriterTest do
         end
       end
     end
+
+    test "gets no CRLF line breaks from an interactive shell", %{tmp_dir: dir} do
+      # the standard error has this option in IEx
+      code = ~S"""
+      :ok = :io.setopts(:standard_error, onlcr: true)
+      Exyaml.dump("/dev/stderr", ["a", "b"])
+      true = :io.getopts(:standard_error)[:onlcr]
+      """
+
+      assert run_redirected(dir, "", "2>", code) == "- a\n- b\n"
+    end
+
+    test "raises an ArgumentError if the device has terminated", %{tmp_dir: dir} do
+      code = ~S"""
+      # stopping the process would stop the whole Erlang VM
+      Process.unregister(:user)
+
+      try do
+        Exyaml.dump("/dev/stdout", "new")
+      rescue
+        error -> File.write!(hd(System.argv()), inspect(error.__struct__))
+      end
+
+      System.halt(0)
+      """
+
+      run_redirected(dir, "", ">", code)
+      assert File.read!(Path.join(dir, "result")) == "ArgumentError"
+    end
+
+    test "is written also if its file is read-only", %{tmp_dir: dir} do
+      code = ~S"""
+      IO.puts("before")
+      Exyaml.dump("/dev/stdout", "new")
+      IO.puts("after")
+      """
+
+      assert run_redirected(dir, "chmod 400 \"$out\"", ">", code) == "before\nnew\nafter\n"
+    end
+
+    # The code gets the path of a file for its result
+    defp run_redirected(dir, setup, redirect, code) do
+      out = Path.join(dir, "out.yml")
+      command = "out=$1; shift; exec #{redirect}\"$out\"; #{setup}\nexec elixir \"$@\""
+      code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+      args = ["-c", command, "sh", out | code_paths] ++ ["-e", code, Path.join(dir, "result")]
+      {_, 0} = System.cmd("sh", args, env: [{"LC_ALL", "C.UTF-8"}])
+      File.read!(out)
+    end
   end
 
   test "a device is written directly" do

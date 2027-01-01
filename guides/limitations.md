@@ -146,7 +146,8 @@ See [Files, streams and errors](files-and-errors.md#standard-input-and-output-an
 
 If a file descriptor other than the standard output and the standard error is redirected to
 a file, dumping to its path, such as `/dev/fd/3`, overwrites what was written before.
-`/dev/stdout` and `/dev/stderr` do not have this limitation.
+`/dev/stdout`, `/dev/stderr`, `/dev/fd/1` and `/dev/fd/2` do not have this limitation, but
+unusual paths for them, such as `/proc/1234/fd/1` or `/dev/fd/../fd/1`, do.
 
 ### The output format cannot be configured
 

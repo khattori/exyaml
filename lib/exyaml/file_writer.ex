@@ -29,10 +29,10 @@ defmodule Exyaml.FileWriter do
 
   def write(path, fun) do
     case File.stat(path) do
-      {:ok, %File.Stat{type: :regular, access: access} = stat}
-      when access in [:write, :read_write] ->
+      {:ok, %File.Stat{type: :regular} = stat} ->
         case standard_device(Path.absname(path)) do
-          nil -> write_via_tmp(path, path, stat, fun)
+          nil -> write_to_file(path, stat, fun)
+          # 既に開いているため、パスでは書き込めないファイルでも書ける
           device -> write_to_standard_device(device, path, stat, fun)
         end
 
@@ -41,11 +41,21 @@ defmodule Exyaml.FileWriter do
         write_via_tmp(follow_links(path), path, nil, fun)
 
       # デバイスなどは置き換えられないため、直接書き出す
-      # 書き込めないファイルやディレクトリの場合は、ここで開くときにエラーになる
       _ ->
-        File.open!(path, [:write, :utf8], fun)
-        :ok
+        write_directly(path, fun)
     end
+  end
+
+  defp write_to_file(path, %File.Stat{access: access} = stat, fun)
+       when access in [:write, :read_write],
+       do: write_via_tmp(path, path, stat, fun)
+
+  defp write_to_file(path, _stat, fun), do: write_directly(path, fun)
+
+  # 書き込めないファイルやディレクトリの場合は、開くときにエラーになる
+  defp write_directly(path, fun) do
+    File.open!(path, [:write, :utf8], fun)
+    :ok
   end
 
   defp follow_links(path) do
@@ -93,11 +103,18 @@ defmodule Exyaml.FileWriter do
 
     write_tmp(tmp, path, stat, fun)
 
+    # プロセスが止まっていればオプションを取れないが、その場合は書き込むときにエラーになる
+    opts = with {:error, _reason} <- :io.getopts(device), do: []
+
+    # 対話中の標準エラー出力は、改行をCRLFに変える。ファイルには不要なので、書く間だけ止める
+    if opts[:onlcr], do: :io.setopts(device, onlcr: false)
+
     try do
       # ロケールがUTF-8でない場合も、ファイルと同じUTF-8で書く
-      raw? = :io.getopts(device)[:encoding] == :latin1
+      raw? = opts[:encoding] == :latin1
       File.open!(tmp, [:read, :utf8], &copy_to_device(&1, device, raw?))
     after
+      if opts[:onlcr], do: :io.setopts(device, onlcr: true)
       File.rm(tmp)
     end
   end

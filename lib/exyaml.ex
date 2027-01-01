@@ -255,6 +255,9 @@ defmodule Exyaml do
   temporary file that the message names. While the output is being copied, other
   processes can see a mix of the old and the new content.
 
+  If the path is `/dev/stdout` or `/dev/stderr` and it is redirected to a file, the
+  finished output is added after the earlier output instead, without reserving the space.
+
   When a device is given, a file must have been opened with `:utf8`, for example with
   `File.open(path, [:write, :utf8])`. Otherwise, characters outside ASCII are garbled
   without an error or raise an `ErlangError`. The standard output needs a UTF-8 locale,
@@ -290,6 +293,9 @@ defmodule Exyaml do
   been changed, `File.CopyError` is raised, and the finished output is left in the
   temporary file that the message names. While the output is being copied, other
   processes can see a mix of the old and the new content.
+
+  If the path is `/dev/stdout` or `/dev/stderr` and it is redirected to a file, the
+  finished output is added after the earlier output instead, without reserving the space.
 
   When a device is given, a file must have been opened with `:utf8`, for example with
   `File.open(path, [:write, :utf8])`. Otherwise, characters outside ASCII are garbled
