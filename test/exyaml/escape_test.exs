@@ -62,6 +62,8 @@ defmodule Exyaml.EscapeTest do
       {~S("日本\x41\uDE00"), "line 1, col 8"},
       {~S(['\uDE00', "\\uDE00", \uDE00, "a\uDE00", "\uDE00"]), "line 1, col 33"},
       {"- !!null \"\\uDE00\"\n- \"a\n  \\uDE00\"\n", "line 3, col 3"},
+      {"\"\\uDE00\n  \\uDE01\"", "line 1, col 2"},
+      {"- \"\\uDE00\"\n- '\\uDE01'\n", "line 1, col 4"},
       {~s("#{String.duplicate("1", 200)}\\uDE00"), "line 1, col 202"},
       {~s("\\uDE00#{String.duplicate("1", 200)}"), "line 1, col 2"}
     ])
@@ -87,6 +89,15 @@ defmodule Exyaml.EscapeTest do
 
       assert {yaml, Exception.message(error)} ==
                {yaml, "Unexpected end-of-stream while parsing flow scalar: line 1, col 4"}
+    end
+  end
+
+  test "text like an escape outside of double quotes does not change other errors" do
+    for {yaml, position} <- [{"*x\n!t\\uDC00\n", "col 1"}, {"- *x\n!t\\U00110000\n", "col 3"}] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "No anchor corresponds to alias \"x\": line 1, #{position}"}
     end
   end
 
