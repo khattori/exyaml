@@ -65,8 +65,8 @@ defmodule Exyaml.UnderIndentedValueTest do
     end
 
     # 引用符の中の、不正な文字
-    for yaml <- ["?\n'b\nlong text\f'\n: 1", "?\n'b\n\f'\n: 1"] do
-      assert_raise Exyaml.ParseError, "Invalid character found: line 2", fn ->
+    for {yaml, col} <- [{"?\n'b\nlong text\f'\n: 1", 10}, {"?\n'b\n\f'\n: 1", 1}] do
+      assert_raise Exyaml.ParseError, "Invalid character found: line 3, col #{col}", fn ->
         Exyaml.loads(yaml)
       end
     end

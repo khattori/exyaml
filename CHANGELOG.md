@@ -3,6 +3,28 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Incompatible changes
+
+- A list or a mapping after `!!null`, which is not valid, raises `Exyaml.ParseError` also if the
+  input ends directly after a last line with only `-` or `?`. Before, `"a: !!null\n  -"` was loaded
+  as `%{"a" => nil}`, but the same input with a line break at the end already raised an error.
+  Remove the tag or the last line. ([#50](https://github.com/khattori/exyaml/issues/50))
+
+### Fixed
+
+- Errors that were shown as `Invalid character found` without an invalid character now have a
+  message that names the cause, and the position. For example, `"a: !!bool x"` raises
+  `Invalid boolean: line 1, col 11`, and `"a: {b"` raises
+  `Unfinished flow collection: line 1, col 6`. The message also changes for invalid `!!null`
+  values, some invalid `!!float` values, a `%TAG` line without a prefix, an unknown alias directly
+  after another value, and a `:` without a key on the same line, such as `": a"`, which is valid
+  YAML but [not supported](guides/limitations.md). If the cause is not known, as in
+  `"{\"c\" ? d}"`, the message is `Unexpected or unsupported text` with only the line. ([#50](https://github.com/khattori/exyaml/issues/50))
+- `Invalid character found` shows the column, and no longer the line before the invalid character
+  in some cases. ([#50](https://github.com/khattori/exyaml/issues/50))
+
 ## 0.8.0 (2027-01-01)
 
 ### Incompatible changes
