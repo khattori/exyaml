@@ -102,14 +102,17 @@ defmodule Exyaml do
   def load(device_or_path \\ :stdio, opts \\ []), do: in_wrap(device_or_path, :load, opts)
 
   @doc ~S"""
-  Load multiple YAML documents from device or file.
+  Load multiple YAML documents from device or file and return them as a list.
+
+  The whole input is read before the list is returned, also if only the first documents are
+  needed. An empty input returns an empty list.
 
   Files must be encoded in UTF-8, as described in `load/2`. `File.Error` is raised
   if a file cannot be opened. The options are the same as for `load/2`.
   """
-  @spec load_all() :: Enumerable.t(value())
-  @spec load_all(IO.device() | String.t()) :: Enumerable.t(value())
-  @spec load_all(IO.device() | String.t(), [load_option()]) :: Enumerable.t(value())
+  @spec load_all() :: [value()]
+  @spec load_all(IO.device() | String.t()) :: [value()]
+  @spec load_all(IO.device() | String.t(), [load_option()]) :: [value()]
   def load_all(device_or_path \\ :stdio, opts \\ []),
     do: in_wrap(device_or_path, :load_all, opts)
 
@@ -183,21 +186,22 @@ defmodule Exyaml do
   def loads(text, opts \\ []) when is_binary(text), do: string_in_wrap(:load, text, opts)
 
   @doc ~S"""
-  Load multiple YAML document from string and return data as stream.
+  Load multiple YAML documents from string and return them as a list.
 
-  The options are the same as for `load/2`.
+  All documents are loaded before the list is returned. An empty string returns an empty
+  list. The options are the same as for `load/2`.
 
   ## Examples
 
-      iex> Exyaml.loads_all("---\n---\n") |> Enum.to_list()
+      iex> Exyaml.loads_all("---\n---\n")
       [nil, nil]
 
-      iex> Exyaml.loads_all("---\ntest\n...\n") |> Enum.to_list()
+      iex> Exyaml.loads_all("---\ntest\n...\n")
       ["test"]
 
   """
-  @spec loads_all(String.t()) :: Enumerable.t(value())
-  @spec loads_all(String.t(), [load_option()]) :: Enumerable.t(value())
+  @spec loads_all(String.t()) :: [value()]
+  @spec loads_all(String.t(), [load_option()]) :: [value()]
   def loads_all(text, opts \\ []) when is_binary(text),
     do: string_in_wrap(:load_all, text, opts)
 

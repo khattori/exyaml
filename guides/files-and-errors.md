@@ -49,12 +49,12 @@ own, and `Exyaml.loads_all/1` and `Exyaml.load_all/1` read them back:
 iex> Exyaml.dumps_all([%{"id" => 1}, %{"id" => 2}])
 "---\nid: 1\n---\nid: 2\n"
 
-iex> Exyaml.loads_all("---\nid: 1\n---\nid: 2\n") |> Enum.to_list()
+iex> Exyaml.loads_all("---\nid: 1\n---\nid: 2\n")
 [%{"id" => 1}, %{"id" => 2}]
 ```
 
 `Exyaml.dump_all/2` takes any enumerable, so a stream is written one element at a time.
-Loading, however, reads the whole input before the first document is returned.
+Loading, however, reads the whole input and returns a list of all documents.
 
 `Exyaml.load/1` and `Exyaml.loads/1` accept only one document:
 
