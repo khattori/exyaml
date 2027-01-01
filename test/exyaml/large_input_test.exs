@@ -19,6 +19,12 @@ defmodule Exyaml.LargeInputTest do
     assert text_time < file_time * 3
   end
 
+  # 一時的な停止の影響を受けないように、3回のうち最も短い時間を使う
+  defp measure(fun) do
+    runs = for _ <- 1..3, do: run(fun)
+    Enum.min_by(runs, fn {time, _result} -> time end)
+  end
+
   # 前の処理のメモリの影響を受けないように、別のプロセスで測る
-  defp measure(fun), do: fn -> :timer.tc(fun) end |> Task.async() |> Task.await(:infinity)
+  defp run(fun), do: fn -> :timer.tc(fun) end |> Task.async() |> Task.await(:infinity)
 end
