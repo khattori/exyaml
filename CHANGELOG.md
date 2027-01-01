@@ -39,6 +39,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- The documentation of `load`, `load_all`, `dump` and `dump_all` says that a file that is given as a
+  device must have been opened with `:utf8`. The functions have not changed.
+  ([#34](https://github.com/khattori/exyaml/issues/34))
 - The documentation and the type specifications of `load_all` and `loads_all` say that they return a
   list after reading the whole input. The documentation of `loads_all` said that it returns a stream.
   The functions have not changed. ([#33](https://github.com/khattori/exyaml/issues/33))

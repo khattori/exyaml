@@ -139,7 +139,6 @@ that error instead.
 ### Devices must be opened with `:utf8`
 
 See [Files, streams and errors](files-and-errors.md#standard-input-and-output-and-other-devices).
-([#34](https://github.com/khattori/exyaml/issues/34))
 
 ## Dumping
 
