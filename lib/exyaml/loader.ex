@@ -2030,7 +2030,7 @@ defmodule Exyaml.Loader do
     |> Enum.reduce_while({parser, saved_option(parser, :surrogate)}, fn char,
                                                                         {parser, position} ->
       try do
-        {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+        {:continue, new_parser} = feed_yamerl(parser, char, false)
 
         if pending_surrogate?(new_parser) and not pending_surrogate?(parser) do
           [line: line, column: col] = get_parser_pos(parser)
@@ -2252,16 +2252,27 @@ defmodule Exyaml.Loader do
   # マップの最初のキーが空で、「:」だけが書かれている場合。正しい入力のことも、不正なこともある
   defp raise_crash_error(
          [{:yamerl_parser, :parse_mapping_value, [_chars, line, col | _], _} | _],
-         _parser,
+         parser,
          _data,
          _last?
-       ),
-       do:
-         raise(Exyaml.ParseError,
-           message: ~s(Unexpected or unsupported ":" without a key on the same line),
-           line: line,
-           col: col
-         )
+       ) do
+    # 「- [1] x」の「x」のように、前の行の誤りが、まだ処理されずに残っていれば、それを示す
+    # 空白を渡すのは、last_chunk/1と同じ理由
+    with {:error, {_, _, _, _, _, name, _, _} = error} <- syntax_error(parser, " ", true),
+         true <-
+           name in [
+             :unexpected_token,
+             :expected_sequence_entry_or_mapping_key_not_found,
+             :multiple_tag_properties,
+             :multiple_anchor_properties
+           ],
+         do: raise_parse_error(error)
+
+    raise Exyaml.ParseError,
+      message: ~s(Unexpected or unsupported ":" without a key on the same line),
+      line: line,
+      col: col
+  end
 
   # 不正な文字が含まれていた場合
   defp raise_crash_error(

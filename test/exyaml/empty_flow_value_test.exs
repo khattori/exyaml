@@ -91,6 +91,14 @@ defmodule Exyaml.EmptyFlowValueTest do
           {"k: [{a}, b: 1}", "line 1, col 14"},
           {"k: [{a}, b: *y]", "No anchor corresponds to alias \"y\": line 1, col 13"},
           {"k: [{a}, b: !!int z]", "Invalid integer: line 1, col 19"},
+          {"k:\n- &x\nl: \"abc \\ud800\"\n", "Invalid UTF-16 surrogate pair: line 3, col 9"},
+          {"k:\n  {a}\nl: \"abc \\ud800 \"\n", "Invalid UTF-16 surrogate pair: line 3, col 9"},
+          {"k: [{a}, b: \"abc \\ud800 \"]", "Invalid UTF-16 surrogate pair: line 1, col 18"},
+          {"- [1] x\n:[b]\n", "token: line 1, col 7"},
+          {"- {a} x\n:[b]\n", "token: line 1, col 7"},
+          {"- !!str !!int z\n:[b]\n", "the last one will be used: line 1, col 9"},
+          {"- {a}\nx\n:[b]\n", "implicit key not found: line 2, col 1"},
+          {"- {a}\n:[b]\n", "without a key on the same line: line 2, col 1"},
           {"k: [{a}, b\n  c: 1]", "Key without \"? \" spans several lines: line 1, col 10"}
         ] do
       error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
