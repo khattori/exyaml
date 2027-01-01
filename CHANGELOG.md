@@ -14,6 +14,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `"k: {a: !!str , [!!str b]: 1}"`. A key can also have a line break between its anchor and its
   tag after such a value. These forms raised `Exyaml.ParseError` for multiple tags. For some
   invalid input with tags, the error now names another mistake or position.
+  A large collection loads much faster if it starts on the same line as its tag, as in
+  `k: !!map {a: !!str b}`.
   ([#116](https://github.com/khattori/exyaml/issues/116))
 
 ## 0.9.0 (2027-01-01)
