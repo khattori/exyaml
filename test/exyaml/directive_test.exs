@@ -262,7 +262,15 @@ defmodule Exyaml.DirectiveTest do
             {"- &x a\n\n%TAG !e! tag:e\n# c\n\n--- b", 3},
             {"'a'\n%YAML 1.2\n---\nb", 2},
             {"a\n...\nb: [1]\n%YAML 1.2", 4},
-            {"a: |\n  x\n%YAML 1.2\nb: 1", 3}
+            {"a: |\n  x\n%YAML 1.2\nb: 1", 3},
+            {"--- |\n  x\n%YAML 1.2\n---\nb", 3},
+            # リストの後
+            {"- a\n%TAG !e! tag:e,2000:\n---\nb", 2},
+            {"- a: [1]\n- &x\n%TAG !e! tag:e,2000:\n---\nb", 3},
+            # ディレクティブが続く場合
+            {"a: 1\n%YAML 1.2\n%TAG !e! tag:e,2000:\n---\nb", 2},
+            {"- a\n%TAG !e! tag:e\n\n%YAML 1.2\n%TAG ! x:\n--- b", 2},
+            {"{a: 1}\n%YAML 1.2\n%TAG !e! tag:e,2000:\n---\nb", 2}
           ] do
         error = catch_error(Exyaml.loads_all(yaml))
 
@@ -302,6 +310,8 @@ defmodule Exyaml.DirectiveTest do
     test "does not change other errors" do
       for {yaml, message} <- [
             {"a: 1\n%YAML: 1.2\n%x y\n", ~r/^Expected .*: line 3, col 1$/},
+            {"- a\n%TAG: 1\n", ~r/^Invalid sequence: line 2, col 1$/},
+            {"--- |\n  x\n%y\n%YAML 1.2\n", ~r/^Invalid block scalar .*: line 3, col 1$/},
             {"a: 1\nb\n%YAML 1.2\n---", ~r/^Expected .*: line 2, col 1$/},
             {"'x\n%TAG y' z", ~r/^Unexpected .* token following .*: line 2, col 9$/},
             {"%YAML 2000x\n---\na", ~r/YAML directive: line 1, /}

@@ -128,6 +128,15 @@ defmodule Exyaml.Loader do
   @version_message "Unsupported YAML version"
   @directive_message ~s(Missing "..." before a directive)
 
+  # 前に「...」がないディレクティブで起きる、ほかのエラー（explain_directive/2）
+  @directive_errors [
+    :expected_sequence_entry_or_mapping_key_not_found,
+    :unexpected_token,
+    :invalid_block_scalar_indentation,
+    # リストの後の、キーに見える「%TAG !e! tag:e:」
+    :not_a_sequence
+  ]
+
   # yamerl 0.10.0が、不正な値でエラーを返さずに例外になることがあるタグ。例外が起きるモジュールと、
   # 表示するエラーメッセージ
   @invalid_values %{
@@ -379,30 +388,32 @@ defmodule Exyaml.Loader do
   defp directive_rest(_name), do: nil
 
   #
-  # ディレクティブに見える行の番号を、yamerlが使わない設定として、パーサーに残す
+  # ディレクティブに見える行の番号をすべて、yamerlが使わない設定として、パーサーに残す
   #
   # 「a: 1」の次の行の「%YAML 1.2」などは、文字列として渡される前に、yamerlがエラーにする
-  # そのエラーには行の内容がなく、次の行を読むまで見つからないこともある（explain_directive/2）
+  # そのエラーには行の内容がなく、後の行を読むまで見つからないこともある（explain_directive/2）
+  # 続いたディレクティブは、1つの文字列とみなされて、最初の行でエラーになる
   #
   defp save_directive_line(parser, <<"%TAG", char, _rest::binary>>, line) when char in ~c" \t",
-    do: save_option(parser, :directive_line, line)
+    do: save_option(parser, :directive_lines, [line | directive_lines(parser)])
 
   defp save_directive_line(parser, <<"%YAML", char, _rest::binary>>, line) when char in ~c" \t",
-    do: save_option(parser, :directive_line, line)
+    do: save_option(parser, :directive_lines, [line | directive_lines(parser)])
 
   defp save_directive_line(parser, _data, _line), do: parser
 
+  defp directive_lines(parser), do: saved_option(parser, :directive_lines) || []
+
   # 前に「...」がないディレクティブが原因のエラーなら、そのことを示すエラーにする
   defp explain_directive({_, _, _, _, _, name, _, extra} = error, parser)
-       when name in [:expected_sequence_entry_or_mapping_key_not_found, :unexpected_token] do
+       when name in @directive_errors do
     {line, col} = error_position(error)
 
-    if {line, col} == {saved_option(parser, :directive_line), 1} and
-         not in_flow_collection?(parser),
-       do:
-         {:yamerl_parsing_error, :error, @directive_message, line, col, :directive, :undefined,
-          extra},
-       else: error
+    if col == 1 and line in directive_lines(parser) and not in_flow_collection?(parser),
+      do:
+        {:yamerl_parsing_error, :error, @directive_message, line, col, :directive, :undefined,
+         extra},
+      else: error
   end
 
   defp explain_directive(error, _parser), do: error
@@ -710,13 +721,14 @@ defmodule Exyaml.Loader do
     # 値がまだ終わっていなければ、変わらない。次の行が「:」で始まれば、possibleがfalseになる
     key = parser |> yamerl_parser(:ik_stack) |> Enum.at(-depth - 1)
 
-    if not match?(impl_key(possible: true, line: ^line, col: ^col), key),
-      do:
-        raise(Exyaml.ParseError,
-          message: "Expected sequence entry or mapping implicit key not found",
-          line: line,
-          col: col
-        )
+    if not match?(impl_key(possible: true, line: ^line, col: ^col), key) do
+      message = "Expected sequence entry or mapping implicit key not found"
+      name = :expected_sequence_entry_or_mapping_key_not_found
+
+      {:yamerl_parsing_error, :error, message, line, col, name, :undefined, []}
+      |> explain_directive(parser)
+      |> raise_parse_error()
+    end
   end
 
   #
