@@ -44,9 +44,14 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- `load`, `load_all`, `loads` and `loads_all` no longer run forever if the input ends directly after
+  the `:` of a pair that follows an empty value in an unfinished list, as in `"k: [{a}, b:"`. Such
+  input raises `Exyaml.ParseError`. All earlier versions are affected, so update if you load YAML
+  from sources that you do not trust. ([#116](https://github.com/khattori/exyaml/issues/116))
 - A pair without braces can follow an empty value in a list that does not start its line. For
   example, `k: [{a}, b: 1]` and `k: [&x , b: 1]` are loaded. Before, they raised
-  `Exyaml.ParseError`. ([#116](https://github.com/khattori/exyaml/issues/116))
+  `Exyaml.ParseError`. A very long line with a value after an empty value, such as `{a}`, takes two
+  to three times as long to load as before. ([#116](https://github.com/khattori/exyaml/issues/116))
 - Dumping to `/dev/stdout` or `/dev/stderr` no longer deletes the earlier output, or the old
   content with `>>`, if it is redirected to a file.
   ([#29](https://github.com/khattori/exyaml/issues/29))
