@@ -21,8 +21,12 @@ This file lists the changes that matter to users of Exyaml. While the version is
   ([#107](https://github.com/khattori/exyaml/issues/107))
 - Text without quotes that starts with `:` and a bracket or a comma, such as `:[b]`, is loaded as
   text also in the cases where the `:` was taken for the end of an empty key. For example,
-  `"a:\n  :[b]"` was loaded as `%{"a" => %{nil => ["b"]}}`, and is now `%{"a" => ":[b]"}`. To get a
-  mapping with an empty key, add a space after the `:`.
+  `"a:\n  :[b]"` was loaded as `%{"a" => %{nil => ["b"]}}`, and is now `%{"a" => ":[b]"}`.
+  After a `? ` key, `"? a\n:{b: 1}"` was loaded as `%{"a" => %{"b" => 1}}`, and is now
+  `%{"a" => nil, ":{b" => "1}"}`. If the brackets are closed on a later line, as in
+  `"? a\n:{b: 1,\n  c: 2}"`, it can raise `Exyaml.ParseError`. To get a mapping value, add a space
+  after the `:`. A line that is not valid as text, such as `:[b]` in `"a: 1\n:[b]"`, where a key is
+  required, is still loaded as before.
   ([#76](https://github.com/khattori/exyaml/issues/76))
 
 ### Fixed

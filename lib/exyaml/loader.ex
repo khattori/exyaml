@@ -118,8 +118,8 @@ defmodule Exyaml.Loader do
   # そのうち、フロー形式のキーの直後にあるもの。間に、値のタグやアンカーがあることもある
   @re_flow_key_text ~r/[\]}][ \t]*+:[ \t]++(?:[&!]\S*+[ \t]++)*+\K:(?=[\[\]{},])/
 
-  # 引用符のない文字列が、その行でキーになるもの。「 #」より前に、後に空白のある「:」がある
-  @re_plain_key ~r/^(?:(?!:(?:\s|$)|\s#).)*+:(?:\s|$)/s
+  # 引用符のない文字列の、その行での終わり。「:」なら、キーになる
+  @re_plain_end ~r/:(?:\s|$)|\s#/
 
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
@@ -837,8 +837,27 @@ defmodule Exyaml.Loader do
         # 値を作らずに、行を試しに読ませる
         trial = yamerl_parser(parser, token_fun: &ignore_token(token_fun, &1))
 
-        replace_colons(spots, {trial, 0, parser, data}, false)
+        case replace_colons(spots, {trial, 0, parser, data}, false) do
+          {_parser, ^data, true} -> {parser, data, true}
+          result -> check_replaced(result, spots, {trial, 0, parser, data})
+        end
     end
+  end
+
+  defp check_replaced({_parser, new_data, done?} = result, spots, {trial, 0, parser, data}) do
+    # 前の行の「{a}」などのためにyamerlの中で例外になるなら、それを直して、最後まで置き換える
+    trial =
+      if try_line(trial, new_data) == :crash, do: end_implicit_key(trial, new_data), else: trial
+
+    {_parser, new_data, _done?} =
+      result =
+      if done?, do: result, else: replace_colons(spots, {trial, 0, parser, data}, false)
+
+    # 「? a」の次の行の「:{b: 1, c: 2}」のように、文字列としては不正な行は、今までどおり読む
+    if new_data != data and try_line(trial, new_data) == :error and
+         is_tuple(try_line(trial, data)),
+       do: {parser, data, true},
+       else: result
   end
 
   defp colon_spots(regex, data),
@@ -897,7 +916,7 @@ defmodule Exyaml.Loader do
     with bcoll() <- get_parser_collection(fed),
          true <- text?,
          false <- value_before?(fed, line),
-         true <- not key_required?(fed) or Regex.match?(@re_plain_key, rest) do
+         true <- not key_required?(fed) or match?([":" <> _], Regex.run(@re_plain_end, rest)) do
       {line, col}
     else
       fcoll() -> :flow

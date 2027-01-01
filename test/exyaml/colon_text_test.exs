@@ -53,6 +53,8 @@ defmodule Exyaml.ColonTextTest do
       {"k:\n  {a}\nb: :[c]\n", %{"k" => %{"a" => nil}, "b" => ":[c]"}},
       {"k:\n- &x\nb: :[c]\n", %{"k" => [nil], "b" => ":[c]"}},
       {"k: !!str\n!!str b: :[c]\n", %{"k" => "", "b" => ":[c]"}},
+      {"k:\n- {a}\n:[b : :[c]\n", %{"k" => [%{"a" => nil}], ":[b" => ":[c]"}},
+      {"k:\n- {a}\n:[b]: 1\n", %{"k" => [%{"a" => nil}], ":[b]" => 1}},
       {"k:\n  [a: ]\n:[b]: :[c]\n", %{"k" => [%{"a" => nil}], ":[b]" => ":[c]"}}
     ])
   end
@@ -80,6 +82,30 @@ defmodule Exyaml.ColonTextTest do
       {"- &x a\n- *x :[b]\n", ["a", %{"a" => ["b"]}]},
       {"? a\n:[b]\n", %{"a" => ["b"]}}
     ])
+  end
+
+  test "a flow collection after a colon without a space is text if the line is a key" do
+    check([
+      {"? a\n:{b: 1}\n", %{"a" => nil, ":{b" => "1}"}},
+      {"? a\n:[\"x: y\"]\n", %{"a" => nil, ":[\"x" => "y\"]"}},
+      {"? a\n:[b]: :[c]\n", %{"a" => nil, ":[b]" => ":[c]"}}
+    ])
+  end
+
+  test "a line that is not valid as text is still loaded with a colon as an indicator" do
+    check([
+      {"? a\n:{b: 1, c: 2}\n", %{"a" => %{"b" => 1, "c" => 2}}},
+      {"? a\n:{b: 1}: 2\n", %{"a" => %{%{"b" => 1} => 2}}},
+      {"? a\n:{b: 1, c: :[d]}\n", %{"a" => %{"b" => 1, "c" => nil, nil => ["d"]}}},
+      {"a: 1\n:{b: 1, c: 2}\n", %{"a" => 1, nil => %{"b" => 1, "c" => 2}}},
+      {"a:\n- {c}\n:{b: 1, c: 2}\n", %{"a" => [%{"c" => nil}], nil => %{"b" => 1, "c" => 2}}},
+      {"a: 1\n:[b]\n", %{"a" => 1, nil => ["b"]}}
+    ])
+  end
+
+  test "a long key can start with a colon and a bracket" do
+    key = ":[" <> String.duplicate("z", 4_000_000) <> "]"
+    assert Exyaml.loads("? a\n#{key}: 1\n") == %{"a" => nil, key => 1}
   end
 
   test "other text with a colon is not changed" do
