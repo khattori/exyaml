@@ -22,6 +22,12 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- A flow collection with an empty value, such as `{a}` or `[a: ]`, can be on the line after `key:`,
+  or after `: `, also if another key of the same mapping follows. `"k:\n  {a}\nl: 1"` raised
+  `Exyaml.ParseError`. ([#82](https://github.com/khattori/exyaml/issues/82))
+- In a flow mapping on the same line as its key, a key with a tag can follow an empty value with a
+  tag. `"k: {a: !!str , !!str b: 1}"` raised `Exyaml.ParseError`.
+  ([#82](https://github.com/khattori/exyaml/issues/82))
 - Errors that were shown as `Invalid character found` without an invalid character now have a
   message that names the cause, and the position. For example, `"a: !!bool x"` raises
   `Invalid boolean: line 1, col 11`, and `"a: {b"` raises
