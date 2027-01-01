@@ -65,9 +65,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   position of the escape instead of the start of the text. `"a: \"x\n  \\uDC00\""` raises
   `Invalid escaped character: line 2, col 3` instead of `line 1, col 4`.
   ([#113](https://github.com/khattori/exyaml/issues/113))
-- An escape that is cut off by the closing quote at the end of the input, such as `"\u12"` without a
-  line break after it, raises `Invalid escaped character` with the position of the escape, as in
-  other places, instead of `Unexpected end-of-stream while parsing flow scalar`.
+- An escape that is cut off by the closing quote near the end of the input, as in `"\u12"`, raises
+  `Invalid escaped character` with the position of the escape, instead of
+  `Unexpected end-of-stream while parsing flow scalar`.
   ([#113](https://github.com/khattori/exyaml/issues/113))
 - `Invalid character found` shows the column, and no longer the line before the invalid character
   in some cases. ([#50](https://github.com/khattori/exyaml/issues/50))
