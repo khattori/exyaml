@@ -128,12 +128,13 @@ you load it.
 
 ### Multiple documents are not loaded lazily
 
-`Exyaml.load_all/1` and `Exyaml.loads_all/1` read the whole input and return a list. They do
-not work for an input that never ends, and need memory for all documents.
+All functions that load read the whole input before they return, so they do not work for an
+input that never ends. `Exyaml.load_all/1` and `Exyaml.loads_all/1` return a list, and need
+memory for all documents.
 
-`Exyaml.load/1` and `Exyaml.loads/1` also read the whole input before they raise
-`Exyaml.DocumentError` for more than one document. If a later document is not valid, they raise
-`Exyaml.ParseError` instead.
+`Exyaml.load/1` and `Exyaml.loads/1` raise `Exyaml.DocumentError` for more than one document
+only after they have read the whole input. If there is an error in a later document, they raise
+that error instead.
 
 ### Devices must be opened with `:utf8`
 
