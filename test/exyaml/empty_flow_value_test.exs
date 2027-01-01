@@ -113,4 +113,10 @@ defmodule Exyaml.EmptyFlowValueTest do
     assert map_size(map) == 6_000
     assert map["a3000"] == ""
   end
+
+  @tag timeout: 10_000
+  test "long words with many exclamation marks are loaded" do
+    text = String.duplicate("a!", 200_000) <> " x, !b"
+    assert Exyaml.loads("k: [\"#{text}\", 1]") == %{"k" => [text, 1]}
+  end
 end
