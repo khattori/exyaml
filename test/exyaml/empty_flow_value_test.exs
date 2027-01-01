@@ -34,6 +34,96 @@ defmodule Exyaml.EmptyFlowValueTest do
     ])
   end
 
+  test "a pair without braces can follow an empty value in a list" do
+    a = %{"a" => nil}
+    b = %{"b" => 1}
+
+    for {items, loaded} <- [
+          {"{a}, b: 1", [a, b]},
+          {"{a},b: 1", [a, b]},
+          {"{a: }, b: 1, c: 2", [a, b, %{"c" => 2}]},
+          {"{a},\n   b: 1", [a, b]},
+          {"{a},\n   {a},\n   b: 1", [a, a, b]},
+          {"&x , {a},\n   {a},\n\n   {a}, [b]: 1", [nil, a, a, a, %{["b"] => 1}]},
+          {"{a}, b: ", [a, %{"b" => nil}]},
+          {"{a}, \"b\": 1", [a, b]},
+          {"{a}, [b]: 1", [a, %{["b"] => 1}]},
+          {"{a}, {b: 1}: {a}", [a, %{b => a}]},
+          {"{a}, !!str b: 1", [a, b]},
+          {"{a}, &y b: 1, *y", [a, b, "b"]},
+          {"[a: ], b: 1", [[a], b]},
+          {"[{a}], b: 1, {a}, b: 1", [[a], b, a, b]},
+          {"{x: {a}}, b: 1", [%{"x" => a}, b]},
+          {"{a, b: 1}, b: [{a}, b: 1]", [%{"a" => nil, "b" => 1}, %{"b" => [a, b]}]},
+          {"&x , b: 1, *x", [nil, b, nil]},
+          {"!!str , b: 1", ["", b]},
+          {"&x !!str , b: 1", ["", b]},
+          {"v, {a}, b: 1", ["v", a, b]}
+        ] do
+      check([
+        {"[#{items}]", loaded},
+        {"k: [#{items}]", %{"k" => loaded}},
+        {"k: [#{items}]\nl: 1\n", %{"k" => loaded, "l" => 1}},
+        {"- k: [#{items}]\n- l: 1", [%{"k" => loaded}, %{"l" => 1}]},
+        {"k: {l: [#{items}]}", %{"k" => %{"l" => loaded}}},
+        {"k: [[#{items}], b: 1]", %{"k" => [loaded, b]}}
+      ])
+    end
+  end
+
+  test "long lines after an empty value are loaded" do
+    a = %{"a" => nil}
+    text = String.duplicate("語 w", 30_000)
+    items = Enum.map_join(1..300, ", ", &"{a}, #{String.duplicate("x", &1)}: #{&1}")
+    loaded = Enum.flat_map(1..300, &[a, %{String.duplicate("x", &1) => &1}])
+
+    check([
+      {"k: [{a}, #{text}]", %{"k" => [a, text]}},
+      {"k: [{a}, b: #{text}, {a}, c: #{text}]", %{"k" => [a, %{"b" => text}, a, %{"c" => text}]}},
+      {"k: [#{items}]", %{"k" => loaded}}
+    ])
+  end
+
+  test "an empty value at the end of the input can follow another empty value" do
+    # the last characters are parsed at once
+    for first <- ["&x", "{a}", "[a: ]", "!!str"], break <- ["", "\n", " ", "\n\n", " # c"] do
+      value = hd(Exyaml.loads("- #{first}"))
+
+      check([
+        {"k:\n- #{first}\nl:#{break}", %{"k" => [value], "l" => nil}},
+        {"k:\n  - #{first}\nl:#{break}", %{"k" => [value], "l" => nil}},
+        {"k: [#{first} , l: ]#{break}", %{"k" => [value, %{"l" => nil}]}}
+      ])
+    end
+  end
+
+  test "errors after an empty value show their position" do
+    for {yaml, message} <- [
+          {"k: [{a}, b: 1", "Unfinished flow collection: line 1, col 14"},
+          {"k: [{a}, b: 1\n", "Unfinished flow collection: line 1, col 14"},
+          {"k: [{a}, b: 1}", "line 1, col 14"},
+          {"k: [{a}, b: *y]", "No anchor corresponds to alias \"y\": line 1, col 13"},
+          {"k: [{a}, b: !!int z]", "Invalid integer: line 1, col 19"},
+          {"k:\n- &x\nl: \"abc \\ud800\"\n", "Invalid UTF-16 surrogate pair: line 3, col 9"},
+          {"k:\n  {a}\nl: \"abc \\ud800 \"\n", "Invalid UTF-16 surrogate pair: line 3, col 9"},
+          {"k: [{a}, b: \"abc \\ud800 \"]", "Invalid UTF-16 surrogate pair: line 1, col 18"},
+          {"- [1] x\n:[b]\n", "token: line 1, col 7"},
+          {"- {a} x\n:[b]\n", "token: line 1, col 7"},
+          {"- !!str !!int z\n:[b]\n", "the last one will be used: line 1, col 9"},
+          {"- [1] x\n: 1", "token: line 1, col 7"},
+          {"- {a} x\n:\n", "token: line 1, col 7"},
+          {"- {a} x\n:", "token: line 1, col 7"},
+          {"- {a} x\n\n :", "token: line 1, col 7"},
+          {"- {a}\n%TAG ! x\n:[b]\n", "Missing \"...\" before a directive: line 2, col 1"},
+          {"- {a}\nx\n:[b]\n", "implicit key not found: line 2, col 1"},
+          {"- {a}\n:[b]\n", "without a key on the same line: line 2, col 1"},
+          {"k: [{a}, b\n  c: 1]", "Key without \"? \" spans several lines: line 1, col 10"}
+        ] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+      assert {yaml, String.ends_with?(Exception.message(error), message)} == {yaml, true}
+    end
+  end
+
   test "tags, anchors and aliases are kept" do
     a = %{"a" => nil}
 

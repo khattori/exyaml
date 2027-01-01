@@ -701,7 +701,6 @@ defmodule Exyaml.Loader do
           parser
           |> close_list(data)
           |> close_pending_keys(data)
-          |> end_implicit_key(data)
           |> requeue_tag(data)
 
         # 行の前半で例外になるために、置き換えられなかったもの
@@ -857,20 +856,12 @@ defmodule Exyaml.Loader do
 
         case replace_colons(spots, {trial, 0, parser, data}, false) do
           {_parser, ^data, true} -> {parser, data, true}
-          result -> check_replaced(result, spots, {trial, 0, parser, data})
+          result -> check_replaced(result, {trial, parser, data})
         end
     end
   end
 
-  defp check_replaced({_parser, new_data, done?} = result, spots, {trial, 0, parser, data}) do
-    # 前の行の「{a}」などのためにyamerlの中で例外になるなら、それを直して、最後まで置き換える
-    trial =
-      if try_line(trial, new_data) == :crash, do: end_implicit_key(trial, new_data), else: trial
-
-    {_parser, new_data, _done?} =
-      result =
-      if done?, do: result, else: replace_colons(spots, {trial, 0, parser, data}, false)
-
+  defp check_replaced({_parser, new_data, _done?} = result, {trial, parser, data}) do
     # 「? a」の次の行の「:{b: 1, c: 2}」のように、文字列としては不正な行は、今までどおり読む
     if new_data != data and try_line(trial, new_data) == :error and
          is_tuple(try_line(trial, data)),
@@ -1541,7 +1532,7 @@ defmodule Exyaml.Loader do
   # yamerlは末尾の数文字を処理せずに待つことがあるため、改行を続ける
   defp try_line(parser, data) do
     {parser, rest} = feed_anchors(parser, data, &try_text/2)
-    # 警告は、end_implicit_key/2で調べるために残す
+    # 警告は、呼び出し元で調べるために残す
     {:continue, parser} = next_chunk(parser, rest <> @flush, false)
     parser
   rescue
@@ -1580,75 +1571,6 @@ defmodule Exyaml.Loader do
     # 補った行の分だけ、エラーの位置がずれないようにする
     [line: line_number, column: _col] = get_parser_pos(parser)
     yamerl_parser(parser, line: line_number - 1 - String.length(@flush))
-  end
-
-  #
-  # 「- &x」や「- {a}」のように、空の値がある行の後に、外側のマップのキーが続くなら、行の終わりで
-  # 空の値を補わせる
-  #
-  # yamerl 0.10.0は、「&x」や「{a}」がキーかもしれないため、続きを待つ。次の行を読んでから
-  # 空の値を補うと、次の行のキーの印を入れる位置がずれて、ArgumentErrorになる
-  # 行が変われば、キーにはならないので、待つのをやめさせる
-  # 読める入力の結果を変えないように、必ず失敗する場合で、待たなければ失敗しない場合だけにする
-  # 待たなくても失敗する場合まで変えると、不正な入力のエラーの位置が変わることがある
-  #
-  defp end_implicit_key(parser, data) do
-    with true <- maybe_empty_value?(parser),
-         false <- Regex.match?(@re_not_key, data),
-         new_parser when is_tuple(new_parser) <- try_line(parser, ""),
-         [impl_key(possible: true) = key | rest] <- yamerl_parser(new_parser, :ik_stack),
-         :crash <- try_line(parser, data),
-         [line: line, column: _col] = get_parser_pos(new_parser),
-         new_parser =
-           yamerl_parser(check_warnings(parser, new_parser, ""),
-             ik_stack: [impl_key(key, possible: false) | rest],
-             # 補った改行の分だけ、エラーの位置がずれないようにする
-             line: line - String.length(@flush)
-           ) do
-      Enum.find_value([& &1, &emit_tokens/1], parser, fn prepare ->
-        candidate = prepare.(new_parser)
-        if candidate && try_line(candidate, data) != :crash, do: candidate
-      end)
-    else
-      _ -> parser
-    end
-  end
-
-  #
-  # 「k:」の次の行の「{a}」のように、次の行の前に閉じるブロック形式のコレクションがなければ、
-  # 待つのをやめさせても、空の値が補われるのは、次の行のキーの位置を決めた後になる
-  # 仮のアンカーを読ませて、その前のトークンをすべて処理させ、アンカーだけを取り除く
-  #
-  defp emit_tokens(parser) do
-    bcoll(indent: indent) = get_parser_collection(parser)
-
-    with {:continue, fed} <-
-           next_chunk(parser, String.duplicate(" ", indent) <> "&x" <> @spaces, false),
-         yamerl_parser(
-           tokens: [{:yamerl_anchor, _, _, ~c"x"}],
-           tks_first_idx: first,
-           token_fun: token_fun,
-           last_token: last_token,
-           last_tag: last_tag,
-           last_anchor: last_anchor
-         ) <- fed do
-      yamerl_parser(parser,
-        tokens: [],
-        tks_queued: 0,
-        tks_first_idx: first,
-        token_fun: token_fun,
-        last_token: last_token,
-        last_tag: last_tag,
-        last_anchor: last_anchor
-      )
-    else
-      _ -> nil
-    end
-  rescue
-    # 本来の処理の結果に任せる
-    _error -> nil
-  catch
-    {:yamerl_exception, _errors} -> nil
   end
 
   #
@@ -1700,20 +1622,6 @@ defmodule Exyaml.Loader do
       [get_parser_collection(parser) | get_parser_parents(parser)],
       &match?(bcoll(kind: :sequence, indent: ^indent), &1)
     )
-  end
-
-  # 時間がかからないように、空の値がありうる場合だけを調べる
-  # 最後のトークンか、yamerlが処理せずに待っている末尾の数文字が、タグやアンカー、「}」や「]」か
-  defp maybe_empty_value?(parser) do
-    unread = unread_chars(parser)
-
-    ended? =
-      match?(
-        [token | _] when elem(token, 0) in [:yamerl_tag, :yamerl_anchor, :yamerl_collection_end],
-        yamerl_parser(parser, :tokens)
-      )
-
-    (ended? or Enum.any?(unread, &(&1 in [?&, ?!, ?}, ?]]))) and not inside_flow?(parser, unread)
   end
 
   #
@@ -1827,7 +1735,7 @@ defmodule Exyaml.Loader do
   # 行のタグの前まで入力する
   defp feed_before_tag(parser, before, blanks, data) do
     parser = feed_spaces(parser)
-    # 前の行の値は、もうキーにはならない（end_implicit_key/2と同じ）
+    # 前の行の値は、もうキーにはならない
     # 後に「:」が必要な値なら、不正な入力なので、そのままにする
     [key | rest] = yamerl_parser(parser, :ik_stack)
     key = impl_key(key, possible: key_required?(parser))
@@ -1967,6 +1875,105 @@ defmodule Exyaml.Loader do
     end
   end
 
+  #
+  # yamerl 0.10.0は、キーかもしれない値のトークンの番号を覚えておき、後で「:」があれば、そこに
+  # キーの印を入れる。「k: [{a}, b: 1]」や「- {a}」の次の行の「b: 1」のように、番号を覚えた後で、
+  # 前の空の値を補うと、番号がずれて、ArgumentErrorになる
+  #
+  # ずれたら、ずれる所だけを1文字ずつ与え直して、番号を直す。ずれたまま続けると、後で覚えた正しい
+  # 番号と混ざって直せなくなるため、例外にならなくても、必ずここで直す
+  #
+  @piece_size 1024
+
+  defp feed_yamerl(parser, data, last?) do
+    case :yamerl_constr.next_chunk(parser, data, last?) do
+      {:continue, new_parser} = result ->
+        if key_shift(new_parser) == 0, do: result, else: feed_shifted(parser, data, last?)
+
+      docs ->
+        docs
+    end
+  rescue
+    ArgumentError -> feed_shifted(parser, data, last?)
+  end
+
+  defp feed_shifted(parser, data, last?) do
+    parser = feed_shifted(parser, data)
+    if last?, do: end_shifted(parser), else: {:continue, parser}
+  end
+
+  # 長い行でも時間がかからないように、分けて与え、ずれる部分だけを1文字ずつ与え直す
+  defp feed_shifted(parser, data) do
+    case split_piece(data, @piece_size) do
+      {"", ""} -> parser
+      {piece, rest} -> parser |> feed_piece(piece) |> feed_shifted(rest)
+    end
+  end
+
+  defp feed_piece(parser, piece) do
+    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, piece, false)
+    if key_shift(new_parser) == 0, do: new_parser, else: feed_chars(parser, piece)
+  rescue
+    ArgumentError -> feed_chars(parser, piece)
+  end
+
+  defp feed_chars(parser, piece) do
+    for char <- String.codepoints(piece), reduce: parser do
+      parser ->
+        {:continue, parser} = :yamerl_constr.next_chunk(parser, char, false)
+        shift_keys(parser, key_shift(parser))
+    end
+  end
+
+  # 文字の途中では分けない
+  defp split_piece(data, size) do
+    case data do
+      <<_piece::binary-size(^size), byte, _rest::binary>> when byte in 0x80..0xBF ->
+        split_piece(data, size + 1)
+
+      <<piece::binary-size(^size), rest::binary>> ->
+        {piece, rest}
+
+      _ ->
+        {data, ""}
+    end
+  end
+
+  # 入力の終わりでは、待っていた数文字がまとめて処理されるため、その間に番号を直せない
+  # それで例外になるなら、先に空白を補って処理させる。補った分だけ、位置を戻す
+  defp end_shifted(parser) do
+    :yamerl_constr.next_chunk(parser, "", true)
+  rescue
+    ArgumentError ->
+      yamerl_parser(col: col) = parser = feed_shifted(parser, @spaces)
+      :yamerl_constr.next_chunk(yamerl_parser(parser, col: col - byte_size(@spaces)), "", true)
+  end
+
+  # 番号のずれ。キーかもしれない値のうち、最も外側のものは、出力を待つトークンの先頭にある
+  defp key_shift(yamerl_parser(ik_stack: keys, tks_first_idx: first)) do
+    keys
+    |> Enum.reduce(first, fn
+      impl_key(possible: true, token_idx: index), _outer -> index
+      _key, index -> index
+    end)
+    |> then(&max(first - &1, 0))
+  end
+
+  defp shift_keys(parser, 0), do: parser
+
+  defp shift_keys(yamerl_parser(ik_stack: keys) = parser, shift) do
+    keys =
+      Enum.map(keys, fn
+        impl_key(possible: true, token_idx: index) = key ->
+          impl_key(key, token_idx: index + shift)
+
+        key ->
+          key
+      end)
+
+    yamerl_parser(parser, ik_stack: keys)
+  end
+
   # 後に読んだものほど、前に並んでいる
   defp escape_chunks(parser), do: saved_option(parser, :escape_chunks) || []
 
@@ -2015,7 +2022,7 @@ defmodule Exyaml.Loader do
   end
 
   defp feed_chunk(parser, data, last?) do
-    with {:continue, new_parser} <- :yamerl_constr.next_chunk(parser, data, last?) do
+    with {:continue, new_parser} <- feed_yamerl(parser, data, last?) do
       check_header_number(new_parser)
 
       if pending_surrogate?(new_parser),
@@ -2054,7 +2061,7 @@ defmodule Exyaml.Loader do
     |> Enum.reduce_while({parser, saved_option(parser, :surrogate)}, fn char,
                                                                         {parser, position} ->
       try do
-        {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+        {:continue, new_parser} = feed_yamerl(parser, char, false)
 
         if pending_surrogate?(new_parser) and not pending_surrogate?(parser) do
           [line: line, column: col] = get_parser_pos(parser)
@@ -2159,8 +2166,8 @@ defmodule Exyaml.Loader do
       ArgumentError ->
         check_multi_line_keys(parser, data)
         #
-        # 「{a}」のように空の値を含むフロー形式のコレクションの後にキーがあると、
-        # yamerl 0.10.0は、キーの印を入れる位置を誤り、ArgumentError が発生する
+        # yamerl 0.10.0が、キーの印を入れる位置を誤った場合。feed_shifted/3で直しているので、
+        # 起きるのは、まだ分かっていない原因のときだけ
         #
         # 括弧の閉じ間違いなど、先に見つかるエラーがあれば、それを示す
         # 正しい入力のことも、示す位置がキーではないこともあるため、どちらでも正しい表現にする
@@ -2276,16 +2283,29 @@ defmodule Exyaml.Loader do
   # マップの最初のキーが空で、「:」だけが書かれている場合。正しい入力のことも、不正なこともある
   defp raise_crash_error(
          [{:yamerl_parser, :parse_mapping_value, [_chars, line, col | _], _} | _],
-         _parser,
+         parser,
          _data,
          _last?
-       ),
-       do:
-         raise(Exyaml.ParseError,
-           message: ~s(Unexpected or unsupported ":" without a key on the same line),
-           line: line,
-           col: col
-         )
+       ) do
+    # 「- [1] x」の「x」のように、前の行の誤りが、まだ処理されずに残っていれば、それを示す
+    # 空白を渡すのは、last_chunk/1と同じ理由
+    with {:error, {_, _, _, _, _, name, _, _} = error} <-
+           syntax_error(hide_colon(parser, line, col), " ", true),
+         true <- error_position(error) < {line, col},
+         true <-
+           name in [
+             :unexpected_token,
+             :expected_sequence_entry_or_mapping_key_not_found,
+             :multiple_tag_properties,
+             :multiple_anchor_properties
+           ],
+         do: error |> explain_directive(parser) |> raise_parse_error()
+
+    raise Exyaml.ParseError,
+      message: ~s(Unexpected or unsupported ":" without a key on the same line),
+      line: line,
+      col: col
+  end
 
   # 不正な文字が含まれていた場合
   defp raise_crash_error(
@@ -2374,6 +2394,22 @@ defmodule Exyaml.Loader do
       {:yamerl_exception, errors} -> {:error, first_error(errors)}
     end
   end
+
+  # その位置の「:」が、yamerlが処理せずに待っている末尾の数文字にあれば、そこから後を空白に置き換える
+  defp hide_colon(parser, line, col) do
+    chars = blank_from(get_parser_chars(parser), get_parser_pos(parser), line: line, column: col)
+    yamerl_parser(parser, chars: chars)
+  end
+
+  defp blank_from([?: | _] = chars, pos, pos), do: Enum.map(chars, fn _ -> ?\s end)
+
+  defp blank_from([?\n | chars], [line: line, column: _col], pos),
+    do: [?\n | blank_from(chars, [line: line + 1, column: 1], pos)]
+
+  defp blank_from([char | chars], [line: line, column: col], pos),
+    do: [char | blank_from(chars, [line: line, column: col + 1], pos)]
+
+  defp blank_from([], _start, _pos), do: []
 
   defp ignore_token(_token_fun, token) when is_tuple(token), do: :ok
   defp ignore_token(token_fun, request), do: token_fun.(request)
