@@ -59,16 +59,6 @@ iex> Exyaml.loads("null: a\nb: 1\n")
 Later keys can be empty, as in `"b: 1\n: a"`, and so can the first key of a mapping that is the
 value of another key, as in `"k:\n  : a"`.
 
-### Some flow collections with empty values or tags cannot be loaded
-
-These forms raise `Exyaml.ParseError`, although they are valid YAML:
-
-- Many flow collections on the line after their tag, if there is another tag inside, such as
-  `"k: !!map\n  {a: !!str b}"`. Write both on the same line, such as `k: !!map {a: !!str b}`.
-- A flow collection as a key, if there is a tag inside, after an empty value with a tag, such as
-  `k: {a: !!str , [!!str b]: 1}`. Write the empty value explicitly, such as
-  `k: {a: !!str "", [!!str b]: 1}`.
-
 ### Some text that needs quotes is loaded without them
 
 In YAML, text that starts with `%`, `@` or `` ` `` needs quotes. Exyaml also loads it without

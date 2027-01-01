@@ -82,7 +82,6 @@ raised:
 |---|---|
 | Invalid YAML, an unsupported tag, [too many values copied by aliases](limitations.md#aliases-can-copy-a-limited-number-of-values), or a file that is not in UTF-8 | `Exyaml.ParseError` |
 | A string that is not in UTF-8 | `IO.StreamError` |
-| Valid YAML with [some flow collections that cannot be loaded](limitations.md#some-flow-collections-with-an-empty-value-cannot-be-loaded) | `Exyaml.ParseError` |
 | More than one document in `load` or `loads` | `Exyaml.DocumentError` |
 | The file cannot be opened, or a temporary file for the output cannot be created | `File.Error` |
 | The value cannot be dumped | `ArgumentError` for structs, usually `FunctionClauseError` for other values, including streams that are functions |

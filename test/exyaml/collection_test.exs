@@ -207,8 +207,8 @@ defmodule Exyaml.CollectionTest do
             {"a: !!str\n  !!str b\n", ~r/^Multiple tag properties.*: line 2, col 3$/},
             {"a: !!str\n  &y !!str b\n", ~r/^Multiple tag properties.*: line 2, col 6$/},
             {"a: !!str !!str b\n", ~r/^Multiple tag properties.*: line 1, col 10$/},
-            {"a: !!str\nb\n!!str c: 1\n", ~r/^Multiple tag properties.*: line 3, col 1$/},
-            {"a: !!null\n  !!str b: 1\n", ~r/^Multiple tag properties.*: line 2, col 3$/},
+            {"a: !!str\nb\n!!str c: 1\n", ~r/key not found: line 2, col 1$/},
+            {"a: !!null\n  !!str b: 1\n", ~r/^Invalid null: line 2, col 3$/},
             {"a: !!str\n!!str\n", ~r/key not found: line 2, col 1$/},
             {"a: !!str\n!!str b\n", ~r/key not found: line 2, col 1$/}
           ] do

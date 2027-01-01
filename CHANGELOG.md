@@ -9,6 +9,12 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 - A key without a value after `? ` can be in a list. `"[? a, b]"` raised `Exyaml.ParseError`, and is
   now loaded as `[%{"a" => nil}, "b"]`. ([#116](https://github.com/khattori/exyaml/issues/116))
+- There can be tags inside a flow collection on the line after its tag, as in
+  `"k: !!map\n  {a: !!str b}"`, and inside a key after an empty value with a tag, as in
+  `"k: {a: !!str , [!!str b]: 1}"`. A key can also have a line break between its anchor and its
+  tag after such a value. These forms raised `Exyaml.ParseError` for multiple tags. For some
+  invalid input with tags, the error now names another mistake or position.
+  ([#116](https://github.com/khattori/exyaml/issues/116))
 
 ## 0.9.0 (2027-01-01)
 
