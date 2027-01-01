@@ -109,6 +109,9 @@ defmodule Exyaml.Loader do
   # 「!」の多い長い単語でも時間がかからないように、単語の始めからだけ調べる
   @re_empty_tagged ~r/(?:^|(?<![^\s,\[\]{}])[^\s,\[\]{}!]*+![^\s,\[\]{}]*+)[ \t]*+(?:&[^\s,\[\]{}]++[ \t]*+)?+,/
 
+  # 「-l: 1」のように、「-」で始まるが、リストの要素ではない行
+  @re_dash_text ~r/^( *+)-[^\s]/
+
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
@@ -646,7 +649,11 @@ defmodule Exyaml.Loader do
         key = required_key(parser, data)
 
         {parser, data} =
-          parser |> close_pending_keys(data) |> end_implicit_key(data) |> requeue_tag(data)
+          parser
+          |> close_list(data)
+          |> close_pending_keys(data)
+          |> end_implicit_key(data)
+          |> requeue_tag(data)
 
         {parser, data} = requeue_flow_tags(parser, data)
 
@@ -1472,6 +1479,57 @@ defmodule Exyaml.Loader do
     _error -> nil
   catch
     {:yamerl_exception, _errors} -> nil
+  end
+
+  #
+  # 「k:」と同じ深さのリストの後に、「-l: 1」のような「-」で始まるキーが続くなら、リストを閉じる
+  #
+  # yamerl 0.10.0は、「-」の後に空白がなくても、リストの要素が続くとみなす
+  # キーの位置に仮のアンカーを読ませて、リストを閉じさせ、アンカーだけを取り除く
+  # 後の処理が、ほかのキーと同じように行を調べられるように、位置は行の始めに戻す
+  #
+  defp close_list(parser, data) do
+    with [_, blanks] <- Regex.run(@re_dash_text, data),
+         ended when is_tuple(ended) <- try_line(parser, ""),
+         # 「{」や「[」の中の行は、外側のリストを閉じない
+         bcoll() <- get_parser_collection(ended),
+         true <- list_at?(ended, byte_size(blanks) + 1),
+         anchor = blanks <> "&x" <> @spaces,
+         {:continue, fed} <- next_chunk(parser, anchor, false),
+         yamerl_parser(
+           tokens: [{:yamerl_anchor, _, _, ~c"x"} | tokens],
+           tks_queued: queued,
+           ik_stack: [_key | keys],
+           col: col,
+           chars_idx: chars_idx
+         ) <- fed do
+      yamerl_parser(check_warnings(parser, fed, anchor),
+        tokens: tokens,
+        tks_queued: queued - 1,
+        # アンカーがキーの始まりとみなされ、その後にはキーを置けなくなるため、元に戻す
+        ik_stack: [impl_key() | keys],
+        ik_allowed: true,
+        # 補った分だけ、位置を戻す
+        col: col - byte_size(anchor),
+        chars_idx: chars_idx - byte_size(anchor)
+      )
+    else
+      _ -> parser
+    end
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> parser
+  catch
+    # 「- !!int」のように、リストの最後の空の値が不正な場合など。次の行ではなく、それを示す
+    {:yamerl_exception, errors} -> errors |> first_error() |> raise_parse_error()
+  end
+
+  # 字下げがindentの、終わっていないリストがあるかどうか
+  defp list_at?(parser, indent) do
+    Enum.any?(
+      [get_parser_collection(parser) | get_parser_parents(parser)],
+      &match?(bcoll(kind: :sequence, indent: ^indent), &1)
+    )
   end
 
   # 時間がかからないように、空の値がありうる場合だけを調べる

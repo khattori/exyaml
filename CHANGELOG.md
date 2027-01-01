@@ -22,6 +22,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- A key that starts with `-`, such as `-l` or `-1`, can follow a list at the same depth.
+  `"k:\n- a\n-l: 1"` raised `Exyaml.ParseError`.
+  ([#83](https://github.com/khattori/exyaml/issues/83))
 - `loads` and `loads_all` are faster for texts of more than about 370 KB that contain long lines,
   with hundreds of items in a line. A single line of more than about 370 KB is not faster.
 - A flow collection with an empty value, such as `{a}` or `[a: ]`, can be on the line after `key:`,
