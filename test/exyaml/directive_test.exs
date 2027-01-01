@@ -245,4 +245,103 @@ defmodule Exyaml.DirectiveTest do
       assert Exyaml.loads(yaml) == [1, 1.5, "yes", true, 15, 17, nil]
     end
   end
+
+  describe "a directive without \"...\" before it" do
+    test "is an error" do
+      for {yaml, line} <- [
+            {"a: 'x'\n%TAG !! tag:x,2000:\n---\n!!str b", 2},
+            {"a: 'x'\r\n%TAG !e! tag:e,2000:\r\n---\r\nb", 2},
+            {"---\n# c\n\n%YAML\t1.2\n---\nb", 4},
+            {"a: &x\n  b: &y 'z'\n%TAG !e! tag:e,2000:\n---\nb", 3},
+            {"---\n%TAG !e! tag:e,2000:\n---\n", 2},
+            {"a\n---\n'b'\n...\nc: []\n%TAG !! x: 1", 6},
+            {"k: |\n  x\n%YAML 1.2: 1\n", 3},
+            # 文字列として渡される前に、yamerlがエラーにするもの
+            {"a: 1\n%YAML 1.2\n---\nb", 2},
+            {"a: 1\r\n%YAML 1.2\r\n---\r\nb", 2},
+            {"- &x a\n\n%TAG !e! tag:e\n# c\n\n--- b", 3},
+            {"'a'\n%YAML 1.2\n---\nb", 2},
+            {"a\n...\nb: [1]\n%YAML 1.2", 4},
+            {"a: |\n  x\n%YAML 1.2\nb: 1", 3},
+            {"--- |\n  x\n%YAML 1.2\n---\nb", 3},
+            # リストの後
+            {"- a\n%TAG !e! tag:e,2000:\n---\nb", 2},
+            {"- a: [1]\n- &x\n%TAG !e! tag:e,2000:\n---\nb", 3},
+            # ディレクティブが続く場合
+            {"a: 1\n%YAML 1.2\n%TAG !e! tag:e,2000:\n---\nb", 2},
+            {"- a\n%TAG !e! tag:e\n\n%YAML 1.2\n%TAG ! x:\n--- b", 2},
+            {"{a: 1}\n%YAML 1.2\n%TAG !e! tag:e,2000:\n---\nb", 2}
+          ] do
+        error = catch_error(Exyaml.loads_all(yaml))
+
+        assert {yaml, error} ==
+                 {yaml,
+                  %Exyaml.ParseError{
+                    message: "Missing \"...\" before a directive",
+                    line: line,
+                    col: 1
+                  }}
+      end
+    end
+
+    test "does not hide earlier errors" do
+      for {yaml, position} <- [
+            {"--- }\r\n%TAG !! x: 1 a", "line 1, col 5"},
+            {"---\n}\n\n%TAG !! x: 1}", "line 2, col 1"}
+          ] do
+        error = catch_error(Exyaml.loads_all(yaml))
+        assert Exception.message(error) =~ ~r/closing character.*: #{position}$/
+      end
+    end
+
+    test "is not found in flow collections" do
+      assert Exyaml.loads("[a,\n%TAG x]") == ["a", "%TAG x"]
+      assert Exyaml.loads("k: {a: 1,\n%YAML 1: 1}") == %{"k" => %{"a" => 1, "%YAML 1" => 1}}
+
+      for {yaml, message} <- [
+            {"a: [1,\n%TAG !e! tag:e,2000:\n---\nb", ~r/^Unfinished flow collection: line 2,/},
+            {"['a'\n%YAML 1.2]", ~r/^Unexpected .* token following .*: line 2, col 1$/}
+          ] do
+        error = catch_error(Exyaml.loads_all(yaml))
+        assert Exception.message(error) =~ message
+      end
+    end
+
+    test "does not change other errors" do
+      for {yaml, message} <- [
+            {"a: 1\n%YAML: 1.2\n%x y\n", ~r/^Expected .*: line 3, col 1$/},
+            {"- a\n%TAG: 1\n", ~r/^Invalid sequence: line 2, col 1$/},
+            {"--- |\n  x\n%y\n%YAML 1.2\n", ~r/^Invalid block scalar .*: line 3, col 1$/},
+            {"a: 1\nb\n%YAML 1.2\n---", ~r/^Expected .*: line 2, col 1$/},
+            {"'x\n%TAG y' z", ~r/^Unexpected .* token following .*: line 2, col 9$/},
+            {"%YAML 2000x\n---\na", ~r/YAML directive: line 1, /}
+          ] do
+        error = catch_error(Exyaml.loads_all(yaml))
+        assert Exception.message(error) =~ message
+      end
+    end
+
+    test "is text inside other text" do
+      assert Exyaml.loads("--- |\n%TAG x\n") == "%TAG x\n"
+      assert Exyaml.loads("--- >-\n%YAML 1.2\n%TAG x") == "%YAML 1.2 %TAG x"
+      assert Exyaml.loads("--- a\n%YAML 1.2") == "a %YAML 1.2"
+      assert Exyaml.loads("a: 'x\n%TAG x'") == %{"a" => "x %TAG x"}
+      assert Exyaml.loads("a: \"x\n%TAG x\"") == %{"a" => "x %TAG x"}
+      assert Exyaml.loads("[a\n%TAG x]") == ["a %TAG x"]
+      assert Exyaml.loads("a: 1 # x\n# %TAG x") == %{"a" => 1}
+    end
+
+    test "is not found in other text that starts with %" do
+      assert Exyaml.loads("fmt: %d items\n%z: %\n%TAGS a: 1\n%YAML: 2") ==
+               %{"fmt" => "%d items", "%z" => "%", "%TAGS a" => 1, "%YAML" => 2}
+
+      assert Exyaml.loads("- %TAG x\n- %YAML 1.2") == ["%TAG x", "%YAML 1.2"]
+    end
+
+    test "is not written" do
+      for data <- ["%TAG x", %{"%TAG !! x" => 1, "a" => []}, %{"a" => "b", "%YAML 1.2" => nil}] do
+        assert data |> Exyaml.dumps() |> Exyaml.loads() == data
+      end
+    end
+  end
 end
