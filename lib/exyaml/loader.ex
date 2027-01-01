@@ -204,6 +204,7 @@ defmodule Exyaml.Loader do
   @spec load(IO.device(), source(), keys()) :: Exyaml.value()
   def load(device, source, keys) do
     load_documents(device, source, keys)
+    # 入力は、ここまでに最後まで読み終わっている
     # 複数ドキュメントかどうかチェックするため最大2つ取り出す
     |> Enum.take(2)
     |> case do

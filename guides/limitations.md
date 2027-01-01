@@ -131,6 +131,10 @@ you load it.
 `Exyaml.load_all/1` and `Exyaml.loads_all/1` read the whole input and return a list. They do
 not work for an input that never ends, and need memory for all documents.
 
+`Exyaml.load/1` and `Exyaml.loads/1` also read the whole input before they raise
+`Exyaml.DocumentError` for more than one document. If a later document is not valid, they raise
+`Exyaml.ParseError` instead.
+
 ### Devices must be opened with `:utf8`
 
 See [Files, streams and errors](files-and-errors.md#standard-input-and-output-and-other-devices).
