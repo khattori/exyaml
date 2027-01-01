@@ -19,9 +19,29 @@ This file lists the changes that matter to users of Exyaml. While the version is
   if it continues text from the line before, or inside `[...]` or `{...}`. Other text that starts
   with `%` is [still loaded without quotes](guides/limitations.md).
   ([#107](https://github.com/khattori/exyaml/issues/107))
+- Text without quotes that starts with `:` and a bracket or a comma, such as `:[b]`, is loaded as
+  text also in the cases where the `:` was taken for the end of an empty key. For example,
+  `"a:\n  :[b]"` was loaded as `%{"a" => %{nil => ["b"]}}`, and is now `%{"a" => ":[b]"}`.
+  After a `? ` key, `"? a\n:{b: 1}"` was loaded as `%{"a" => %{"b" => 1}}`, and is now
+  `%{"a" => nil, ":{b" => "1}"}`. To use the `:` as an indicator, add a space after it.
+
+  Some input that is not valid with such text was loaded before, and now raises
+  `Exyaml.ParseError`, as it does with other text:
+
+  - a key or a `: ` follows on the next line, as in `"a:\n  :[b]\n  c: 1"`
+  - the brackets are closed on a later line, as in `"a: 1\n:{b: 1,\n  c: 2}"`
+  - the text has a tag for a collection, as in `"a: !!map\n  :[b]"`
+  - the text has two anchors or two tags, as in `"a: &x\n  &y :[b]"`
+
+  Where a key is required, a line that cannot be text by itself, such as the second line of
+  `"a: 1\n:[b]"` or `"? a\n:{b: 1, c: 2}"`, is still loaded as before.
+  ([#76](https://github.com/khattori/exyaml/issues/76))
 
 ### Fixed
 
+- Text without quotes can start with `:` and a bracket or a comma. `"a: :[b]"` raised
+  `Exyaml.ParseError`, and is now loaded as `%{"a" => ":[b]"}`.
+  ([#76](https://github.com/khattori/exyaml/issues/76))
 - A key that starts with `-`, such as `-l` or `-1`, can follow a list at the same depth.
   `"k:\n- a\n-l: 1"` raised `Exyaml.ParseError`.
   ([#83](https://github.com/khattori/exyaml/issues/83))
