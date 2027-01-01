@@ -10,8 +10,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
 - `Exyaml.dump("/dev/stdout", data)` adds to the earlier output if the standard output is
   redirected to a file. Before, it replaced the whole file. For example, only the last of
   several calls was kept. The same applies to `dump_all`, and to `/dev/stderr`. If the disk is
-  full, the output can be incomplete, and the error is usually an `ErlangError`. To replace a
-  file, give its own path. ([#29](https://github.com/khattori/exyaml/issues/29))
+  full, the output can be incomplete, and the error is an `ErlangError` or an `ArgumentError`.
+  To replace a file, give its own path. ([#29](https://github.com/khattori/exyaml/issues/29))
 - A list or a mapping after `!!null`, which is not valid, raises `Exyaml.ParseError` also if the
   input ends directly after a last line with only `-` or `?`. Before, `"a: !!null\n  -"` was loaded
   as `%{"a" => nil}`, but the same input with a line break at the end already raised an error.

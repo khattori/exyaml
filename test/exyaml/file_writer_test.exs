@@ -496,15 +496,20 @@ defmodule Exyaml.FileWriterTest do
       end
     end
 
-    test "gets no CRLF line breaks from an interactive shell", %{tmp_dir: dir} do
-      # the standard error has this option in IEx
+    test "does not mix the output of several processes", %{tmp_dir: dir} do
       code = ~S"""
-      :ok = :io.setopts(:standard_error, onlcr: true)
-      Exyaml.dump("/dev/stderr", ["a", "b"])
-      true = :io.getopts(:standard_error)[:onlcr]
+      1..4
+      |> Enum.map(fn i ->
+        data = List.duplicate(String.duplicate("#{i}x", 25), 20_000)
+        Task.async(fn -> Exyaml.dump("/dev/stdout", data) end)
+      end)
+      |> Task.await_many(60_000)
       """
 
-      assert run_redirected(dir, "", "2>", code) == "- a\n- b\n"
+      lines = dir |> run_redirected("", ">", code) |> String.split("\n", trim: true)
+      assert length(lines) == 80_000
+      expected = for i <- 1..4, do: "- " <> String.duplicate("#{i}x", 25)
+      assert lines |> Enum.dedup() |> Enum.sort() == expected
     end
 
     test "raises an ArgumentError if the device has terminated", %{tmp_dir: dir} do

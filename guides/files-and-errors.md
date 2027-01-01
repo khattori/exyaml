@@ -30,9 +30,13 @@ UTF-8 too: unlike in a file, invalid bytes in the standard input are not reporte
 garbled.
 
 The paths `/dev/stdout` and `/dev/stderr` can be used for dumping too. The output is always
-in UTF-8. If it is redirected to a file, it is added after the earlier output, and nothing
-is written if the data cannot be dumped. If the disk is full, however, the output can be
-incomplete, and an `ErlangError` is usually raised.
+in UTF-8.
+
+If it is redirected to a file, it is added after the earlier output. The whole output is
+held in memory first, so nothing is written if the data cannot be dumped. If the disk is
+full, however, the output can be incomplete, and an `ErlangError` or an `ArgumentError` is
+raised. In IEx, line breaks in the standard error can be written as CRLF, which can be
+loaded too.
 
 You can also pass an open device. Open files with `:utf8`:
 
@@ -84,7 +88,7 @@ raised:
 | The value cannot be dumped | `ArgumentError` for structs, usually `FunctionClauseError` for other values, including streams that are functions |
 | The value for `dump_all` or `dumps_all` is not enumerable | `Protocol.UndefinedError` |
 | The output cannot be written, for example because the disk is full | usually `ArgumentError`, or `File.Error` if the finished output cannot replace the old file |
-| The same for `/dev/stdout` or `/dev/stderr` that is redirected to a file | usually `ErlangError`, and then `ArgumentError` if it is used again |
+| The same for `/dev/stdout` or `/dev/stderr` that is redirected to a file | `ErlangError` or `ArgumentError` |
 | The output was only partly copied over the old file | `File.CopyError` |
 | A device that was opened without `:utf8` cannot write a character | `ErlangError` |
 

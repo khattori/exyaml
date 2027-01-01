@@ -16,9 +16,6 @@ defmodule Exyaml.FileWriter do
     "/proc/self/fd/2" => :standard_error
   }
 
-  # 標準出力などに一度に書く文字数
-  @chunk_size 65_536
-
   #
   # pathに書き出すためのデバイスをfunに渡す
   #
@@ -33,7 +30,7 @@ defmodule Exyaml.FileWriter do
         case standard_device(Path.absname(path)) do
           nil -> write_to_file(path, stat, fun)
           # 既に開いているため、パスでは書き込めないファイルでも書ける
-          device -> write_to_standard_device(device, path, stat, fun)
+          device -> write_to_standard_device(device, fun)
         end
 
       # まだないファイルは、途中までの内容が残らないように、必ず名前の変更で作る
@@ -94,45 +91,29 @@ defmodule Exyaml.FileWriter do
   # パスで開き直すと書き込む位置が先頭に戻り、それまでの出力を上書きするため、
   # 既に開いているプロセスを通して書く
   #
-  defp write_to_standard_device(device, path, stat, fun) do
-    tmp =
-      case create_tmp_in_system_dir(:enoent) do
-        {:ok, tmp} -> tmp
-        {:error, action, reason} -> raise File.Error, reason: reason, action: action, path: path
-      end
+  defp write_to_standard_device(device, fun) do
+    # 途中で失敗したら何も書かず、ほかのプロセスの出力も途中に入らないように、全体を1回で書く
+    {:ok, text} =
+      StringIO.open("", fn io ->
+        fun.(io)
+        {"", output} = StringIO.contents(io)
+        output
+      end)
 
-    write_tmp(tmp, path, stat, fun)
-
-    # プロセスが止まっていればオプションを取れないが、その場合は書き込むときにエラーになる
-    opts = with {:error, _reason} <- :io.getopts(device), do: []
-
-    # 対話中の標準エラー出力は、改行をCRLFに変える。ファイルには不要なので、書く間だけ止める
-    if opts[:onlcr], do: :io.setopts(device, onlcr: false)
-
-    try do
+    case :io.getopts(device) do
       # ロケールがUTF-8でない場合も、ファイルと同じUTF-8で書く
-      raw? = opts[:encoding] == :latin1
-      File.open!(tmp, [:read, :utf8], &copy_to_device(&1, device, raw?))
-    after
-      if opts[:onlcr], do: :io.setopts(device, onlcr: true)
-      File.rm(tmp)
+      opts when is_list(opts) ->
+        if opts[:encoding] == :latin1,
+          do: write_bytes(device, text),
+          else: IO.write(device, text)
+
+      # プロセスが止まっている場合は、書き込むときに理由の分かるエラーになる
+      {:error, _reason} ->
+        IO.write(device, text)
     end
   end
 
-  defp copy_to_device(source, device, raw?) do
-    case IO.read(source, @chunk_size) do
-      :eof ->
-        :ok
-
-      text when is_binary(text) ->
-        write_to_device(device, text, raw?)
-        copy_to_device(source, device, raw?)
-    end
-  end
-
-  defp write_to_device(device, text, false), do: IO.write(device, text)
-
-  defp write_to_device(device, text, true) do
+  defp write_bytes(device, text) do
     # IO.binwrite/2は、失敗してもエラーにならない版がある
     with {:error, reason} <- :file.write(device, text),
          do: raise(ErlangError, original: reason)
