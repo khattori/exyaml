@@ -140,6 +140,17 @@ defmodule Exyaml.Loader do
   # 長い数字を、少しずつ読ませるための区切り。最後の端数も分けて、数字の終わりで必ず調べる
   @re_long_digits ~r/[0-9]{101}|(?<=[0-9]{101})[0-9]++/
 
+  # Unicodeにない文字と、上位サロゲートがない下位サロゲートの、エスケープの可能性があるもの
+  # 引用符の中かどうかは分からないので、読ませて確かめる（find_bad_escape/4）
+  @re_bad_escape ~r/
+    (?:\\\\|\\(?:u|U0000)[dD][89abAB][0-9a-fA-F]{2}\\(?:u|U0000)[dD][c-fC-F])(*SKIP)(*FAIL)|
+    \\(?:u|U0000)[dD][c-fC-F][0-9a-fA-F]{2}|
+    \\U(?!000|0010)[0-9a-fA-F]{8}
+  /x
+
+  # その最短の長さ。「\uDC00」など
+  @bad_escape_size 6
+
   # %YAMLの版と、「|」や「>」の後の字下げの数は、100桁まで。正しい入力では、どちらもずっと小さい
   # 区切る位置によって結果が変わらないように、@re_long_digitsの桁数と合わせる
   @header_number_limit 10 ** 100
@@ -214,7 +225,13 @@ defmodule Exyaml.Loader do
       &stream_next/1,
       &stream_after/1
     )
-    |> Enum.map(fn {:yamerl_doc, node} -> node_to_term(node, keys) end)
+    |> Enum.map(fn {{:yamerl_doc, node}, chunks} ->
+      try do
+        node_to_term(node, keys)
+      catch
+        {:bad_escape, start} -> chunks |> bad_escape_position(start) |> raise_escape_error()
+      end
+    end)
   end
 
   defp stream_start(io_device, source),
@@ -1922,13 +1939,78 @@ defmodule Exyaml.Loader do
             stop = pos + length
 
             {:continue, parser} =
-              feed_chunk(parser, binary_part(data, start, stop - start), false)
+              feed_escapes(parser, binary_part(data, start, stop - start), false)
 
             {parser, stop}
           end),
         else: {parser, 0}
 
-    feed_chunk(parser, binary_part(data, start, byte_size(data) - start), last?)
+    feed_escapes(parser, binary_part(data, start, byte_size(data) - start), last?)
+  end
+
+  #
+  # 値に変換できない文字のエスケープがありうる入力を、与える前のパーサーと一緒に残す
+  #
+  # yamerl 0.10.0は、そのまま受け入れる。エラーになるのは、文字列の値に変換するとき
+  # 時間がかからないように、位置は、エラーになったときにだけ調べる（bad_escape_position/2）
+  #
+  defp feed_escapes(parser, data, last?) do
+    spots =
+      if byte_size(data) >= @bad_escape_size and String.contains?(data, "\\"),
+        do: Regex.scan(@re_bad_escape, data, return: :index),
+        else: []
+
+    with {:continue, new_parser} when spots != [] <- feed_chunk(parser, data, last?) do
+      chunks = [{parser, data, spots} | escape_chunks(parser)]
+      {:continue, save_option(new_parser, :escape_chunks, chunks)}
+    end
+  end
+
+  # 後に読んだものほど、前に並んでいる
+  defp escape_chunks(parser), do: saved_option(parser, :escape_chunks) || []
+
+  # startから始まる文字列の中の、値に変換できない最初のエスケープの位置
+  # 分からなければ、文字列の始まりの位置を示す
+  defp bad_escape_position(chunks, start) do
+    chunks
+    |> Enum.reverse()
+    |> Enum.find_value(start, fn {parser, data, spots} ->
+      find_bad_escape(parser, data, spots, start)
+    end)
+  end
+
+  # エスケープごとに区切って読ませる。エラーの種類が変わることがあるので、本来の処理では区切らない
+  defp find_bad_escape(parser, data, spots, start) do
+    Enum.reduce_while(spots, {parser, 0}, fn [{pos, length}], {parser, from} ->
+      stop = pos + length
+      {:continue, parser} = feed_chunk(parser, binary_part(data, from, stop - from), false)
+
+      if bad_escape?(parser, start) do
+        [line: line, column: col] = get_parser_pos(parser)
+        {:halt, {:found, {line, col - length}}}
+      else
+        {:cont, {parser, stop}}
+      end
+    end)
+    |> case do
+      {:found, position} -> position
+      _ -> nil
+    end
+  rescue
+    _error -> nil
+  catch
+    {:yamerl_exception, _errors} -> nil
+  end
+
+  # startから始まる文字列の、最後に読んだ文字が、値に変換できないものかどうか
+  defp bad_escape?(parser, {line, col}) do
+    Enum.any?(parser_env(parser), fn
+      {:flow_scalar_ctx, _style, ^line, ^col, _, _, _, _, _, [char | _]} ->
+        char in 0xDC00..0xDFFF or char > 0x10FFFF
+
+      _ ->
+        false
+    end)
   end
 
   defp feed_chunk(parser, data, last?) do
@@ -2064,7 +2146,7 @@ defmodule Exyaml.Loader do
         [carried | result_doc] ->
           # 新しいパーサーは返らないので、最後の数文字で見つかる警告は、試して調べる
           check_multi_line_keys(parser, data)
-          {result_doc, carried}
+          {Enum.map(result_doc, &{&1, escape_chunks(parser)}), carried}
       end
     rescue
       FunctionClauseError ->
@@ -2096,11 +2178,12 @@ defmodule Exyaml.Loader do
         # 直前のパーサーは、「\」の次の文字の位置で待っている
         #
         [line: line, column: col] = parser |> feed_until_crash(data) |> get_parser_pos()
-        raise_escape_error(line, col - 1)
+        raise_escape_error({line, col - 1})
     catch
       {:yamerl_exception, errors} ->
         check_multi_line_keys(parser, data)
         error = first_error(errors)
+        check_cut_escape(error, parser)
         raise_hidden_error(error, parser, data, is_nil(doc))
         error |> explain_directive(parser) |> raise_parse_error()
     end
@@ -2294,7 +2377,23 @@ defmodule Exyaml.Loader do
   defp ignore_token(_token_fun, token) when is_tuple(token), do: :ok
   defp ignore_token(token_fun, request), do: token_fun.(request)
 
-  defp raise_escape_error(line, col),
+  #
+  # 入力の終わりの「"\u12"」のように、閉じる引用符でエスケープが切れていれば、エラーにする
+  #
+  # yamerl 0.10.0は、必要な数の文字が残っていなければ、引用符があっても、文字列の途中で入力が
+  # 終わったとみなす。エスケープの続きを待っているときだけ、「\」の次の文字が残っている
+  #
+  defp check_cut_escape({_, _, _, _, _, :unexpected_eos, _, _}, parser) do
+    with [char | rest] when char in ~c"xuU" <- unread_chars(parser),
+         true <- ?" in rest do
+      [line: line, column: col] = get_parser_pos(parser)
+      raise_escape_error({line, col - 1})
+    end
+  end
+
+  defp check_cut_escape(_error, _parser), do: :ok
+
+  defp raise_escape_error({line, col}),
     do: raise(Exyaml.ParseError, message: "Invalid escaped character", line: line, col: col)
 
   # yamerlの中で例外になる入力を1文字ずつ与え、その直前のパーサーを返す
@@ -2383,7 +2482,7 @@ defmodule Exyaml.Loader do
     to_string(str)
   rescue
     # yamerl 0.10.0は、「\U00110000」のように、Unicodeにない文字のエスケープも受け入れる
-    UnicodeConversionError -> raise_escape_error(pos[:line], pos[:column])
+    UnicodeConversionError -> throw({:bad_escape, {pos[:line], pos[:column]}})
   end
 
   defp node_to_term({:yamerl_int, :yamerl_node_int, _tag, _pos, int}, _keys), do: int

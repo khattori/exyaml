@@ -61,6 +61,14 @@ This file lists the changes that matter to users of Exyaml. While the version is
   after another value, and a `:` without a key on the same line, such as `": a"`, which is valid
   YAML but [not supported](guides/limitations.md). If the cause is not known, as in
   `"{\"c\" ? d}"`, the message is `Unexpected or unsupported text` with only the line. ([#50](https://github.com/khattori/exyaml/issues/50))
+- Errors for an escape of a character that does not exist, such as `\U00110000` or `\uDC00`, show the
+  position of the escape instead of the start of the text. `"a: \"x\n  \\uDC00\""` raises
+  `Invalid escaped character: line 2, col 3` instead of `line 1, col 4`.
+  ([#113](https://github.com/khattori/exyaml/issues/113))
+- An escape that is cut off by the closing quote near the end of the input, as in `"\u12"`, raises
+  `Invalid escaped character` with the position of the escape, instead of
+  `Unexpected end-of-stream while parsing flow scalar`.
+  ([#113](https://github.com/khattori/exyaml/issues/113))
 - `Invalid character found` shows the column, and no longer the line before the invalid character
   in some cases. ([#50](https://github.com/khattori/exyaml/issues/50))
 - Errors in text that spans several lines show the position of the error instead of the start of
@@ -68,8 +76,7 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `Invalid block scalar indentation: line 3, col 2` instead of `line 1, col 4`. This applies to
   wrong indentation or an invalid character after `|` or `>`, and to an invalid surrogate pair such
   as `\uD800x` in double quotes. Text without a closing quote still shows the position of the
-  opening quote, and so do the escapes `\uDC00` to `\uDFFF` without a high surrogate before them and
-  escapes of characters that do not exist, such as `\U00110000`.
+  opening quote.
   ([#51](https://github.com/khattori/exyaml/issues/51))
 
 ## 0.8.0 (2027-01-01)

@@ -33,20 +33,75 @@ defmodule Exyaml.EscapeTest do
   end
 
   test "an escape for a character that does not exist in Unicode is a ParseError" do
-    # 文字列の始まりの位置を示す
+    # 「\」の位置を示す（#113）
     assert_errors([
-      {~S("\U00110000"), "line 1, col 1"},
-      {~S("\UFFFFFFFF"), "line 1, col 1"},
-      {~S("\uDE00"), "line 1, col 1"},
-      {~S(!!str "\U00110000"), "line 1, col 7"},
-      {~S("\U00110000": 1), "line 1, col 1"},
-      {~S(!!set {"\U00110000"}), "line 1, col 8"},
-      {~S(!!omap [{"\U00110000": 1}]), "line 1, col 10"},
-      {"a: 1\nb:\n  - \"ok\"\n  - \"x\\U00110000\"\n", "line 4, col 5"},
-      {"a: \"l1\n  l2 \\U00110000\"\n", "line 1, col 4"},
-      {"- &x \"\\U00110000\"\n- *x\n", "line 1, col 6"}
+      {~S("\U00110000"), "line 1, col 2"},
+      {~S("\UFFFFFFFF"), "line 1, col 2"},
+      {~S("\uDE00"), "line 1, col 2"},
+      {~S("\U0000DE00"), "line 1, col 2"},
+      {~S(!!str "\U00110000"), "line 1, col 8"},
+      {~S("\U00110000": 1), "line 1, col 2"},
+      {~S(!!set {"\U00110000"}), "line 1, col 9"},
+      {~S(!!omap [{"\U00110000": 1}]), "line 1, col 11"},
+      {"a: 1\nb:\n  - \"ok\"\n  - \"x\\U00110000\"\n", "line 4, col 7"},
+      {"a: \"l1\n  l2 \\U00110000\"\n", "line 2, col 6"},
+      {"a: \"x\n  y\n  \\U00110000\"", "line 3, col 3"},
+      {"a: \"x\n  \\uDC00z\"", "line 2, col 3"},
+      {"a: \"x\r\n  \\uDC00z\"\r\n", "line 2, col 3"},
+      {"- &x \"\\U00110000\"\n- *x\n", "line 1, col 7"}
+    ])
+  end
+
+  test "the position is that of the first escape for a character that does not exist" do
+    assert_errors([
+      {~S("\uDE00\uDE01"), "line 1, col 2"},
+      {~S("\uD83D\uDE00\uDE01"), "line 1, col 14"},
+      {~S("\\\uDE00"), "line 1, col 4"},
+      {~S("\\uD83D\uDE00"), "line 1, col 9"},
+      {"\"\\uD83D\\\n\\uDE00\\uDE01\"", "line 2, col 7"},
+      {~S("日本\x41\uDE00"), "line 1, col 8"},
+      {~S(['\uDE00', "\\uDE00", \uDE00, "a\uDE00", "\uDE00"]), "line 1, col 33"},
+      {"- !!null \"\\uDE00\"\n- \"a\n  \\uDE00\"\n", "line 3, col 3"},
+      {"\"\\uDE00\n  \\uDE01\"", "line 1, col 2"},
+      {"- \"\\uDE00\"\n- '\\uDE01'\n", "line 1, col 4"},
+      {~s("#{String.duplicate("1", 200)}\\uDE00"), "line 1, col 202"},
+      {~s("\\uDE00#{String.duplicate("1", 200)}"), "line 1, col 2"}
     ])
 
+    error =
+      assert_raise Exyaml.ParseError, fn -> Exyaml.loads_all("\"\\\\\"\n---\n\"a\\uDE00\"") end
+
+    assert Exception.message(error) == "Invalid escaped character: line 3, col 3"
+  end
+
+  test "an escape that is cut off by the closing quote at the end of the input is a ParseError" do
+    assert_errors([
+      {~S(a: "\u12"), "line 1, col 5"},
+      {~S("\u"), "line 1, col 2"},
+      {~S("\U0011"), "line 1, col 2"},
+      {~S(["\u1"]), "line 1, col 3"},
+      {"a: \"l1\n  \\U0011\"\n", "line 2, col 3"}
+    ])
+
+    # 引用符が閉じていなければ、今までどおり、文字列の始まりの位置を示す
+    for yaml <- [~S(a: "\u12), "a: \"\\u12\n", ~S(a: "\x4), ~S(a: "x\\)] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Unexpected end-of-stream while parsing flow scalar: line 1, col 4"}
+    end
+  end
+
+  test "text like an escape outside of double quotes does not change other errors" do
+    for {yaml, position} <- [{"*x\n!t\\uDC00\n", "col 1"}, {"- *x\n!t\\U00110000\n", "col 3"}] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "No anchor corresponds to alias \"x\": line 1, #{position}"}
+    end
+  end
+
+  test "such an escape is a ParseError with each option for keys" do
     for keys <- [:strings, :existing_atoms] do
       assert_raise Exyaml.ParseError, fn -> Exyaml.loads(~S("\U00110000": 1), keys: keys) end
     end
