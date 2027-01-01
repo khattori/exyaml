@@ -55,6 +55,12 @@ defmodule Exyaml do
   skipped. `Exyaml.ParseError` is raised if the file is not valid UTF-8, and
   `File.Error` if it cannot be opened.
 
+  When a device is given, a file must have been opened with `:utf8`, for example with
+  `File.open(path, [:read, :utf8])`. Otherwise, characters outside ASCII are garbled,
+  usually without an error, and a byte order mark is not skipped. The standard input
+  needs a UTF-8 locale, as described in
+  [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
+
   ## Options
 
   - `:keys` - how to load the keys of maps and ordered maps (`!!omap`) that are strings:
@@ -107,8 +113,10 @@ defmodule Exyaml do
   The whole input is read before the list is returned, also if only the first documents are
   needed. An empty input returns an empty list.
 
-  Files must be encoded in UTF-8, as described in `load/2`. `File.Error` is raised
-  if a file cannot be opened. The options are the same as for `load/2`.
+  Files must be encoded in UTF-8, files that are given as a device must have been opened
+  with `:utf8`, and the standard input needs a UTF-8 locale, as described in `load/2`.
+  `File.Error` is raised if a file cannot be opened. The options are the same as for
+  `load/2`.
   """
   @spec load_all() :: [value()]
   @spec load_all(IO.device() | String.t()) :: [value()]
@@ -246,6 +254,15 @@ defmodule Exyaml do
   been changed, `File.CopyError` is raised, and the finished output is left in the
   temporary file that the message names. While the output is being copied, other
   processes can see a mix of the old and the new content.
+
+  When a device is given, a file must have been opened with `:utf8`, for example with
+  `File.open(path, [:write, :utf8])`. Otherwise, characters outside ASCII are garbled
+  without an error or raise an `ErlangError`. The standard output needs a UTF-8 locale,
+  as described in
+  [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
+
+  The output is written directly to a device, so if dumping fails, it can be empty or
+  incomplete.
   """
   @spec dump(term()) :: :ok
   @spec dump(IO.device() | String.t(), term()) :: :ok
@@ -273,6 +290,15 @@ defmodule Exyaml do
   been changed, `File.CopyError` is raised, and the finished output is left in the
   temporary file that the message names. While the output is being copied, other
   processes can see a mix of the old and the new content.
+
+  When a device is given, a file must have been opened with `:utf8`, for example with
+  `File.open(path, [:write, :utf8])`. Otherwise, characters outside ASCII are garbled
+  without an error or raise an `ErlangError`. The standard output needs a UTF-8 locale,
+  as described in
+  [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
+
+  The output is written directly to a device, so if dumping fails, it can be empty or
+  incomplete.
   """
   @spec dump_all(Enumerable.t()) :: :ok
   @spec dump_all(IO.device() | String.t(), Enumerable.t()) :: :ok

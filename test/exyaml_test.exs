@@ -130,6 +130,20 @@ bar:
     end
   end
 
+  @tag :tmp_dir
+  test "files opened with :utf8 can be given as a device", %{tmp_dir: dir} do
+    path = Path.join(dir, "device.yml")
+    data = ["é", "テスト", "😀"]
+
+    assert File.open!(path, [:write, :utf8], &Exyaml.dump(&1, data)) == :ok
+    assert File.read!(path) == Exyaml.dumps(data)
+    assert File.open!(path, [:read, :utf8], &Exyaml.load/1) == data
+
+    assert File.open!(path, [:write, :utf8], &Exyaml.dump_all(&1, data)) == :ok
+    assert File.read!(path) == Exyaml.dumps_all(data)
+    assert File.open!(path, [:read, :utf8], &Exyaml.load_all/1) == data
+  end
+
   test "load_all from stdin" do
     assert capture_io("test", fn ->
              [result] = Exyaml.load_all() |> Enum.to_list()
