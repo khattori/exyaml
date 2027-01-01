@@ -247,7 +247,7 @@ defmodule Exyaml.Loader do
     state = %{
       names: %{},
       copies: copies,
-      flow_depth: 0,
+      flows: [],
       prev: nil,
       last: nil,
       tab: nil,
@@ -300,7 +300,7 @@ defmodule Exyaml.Loader do
   # 入れ子になった「? 」のキーも、ここでエラーにする（check_nested_key/2）
   #
   # namesは、名前ごとの、最後のアンカーの番号。copiesは、エイリアスで複製できる値の数の残り
-  # flow_depthは、「{」や「[」の深さ
+  # flowsは、「{」や「[」ごとの、キーと値の印の状態。内側から順に並ぶ（track_flow/2）
   # lastは、アンカーを除く直前のトークンが、エイリアスなら{:alias, 名前}、ほかの値の終わりなら
   # :value（check_adjacent_value/2）
   # tabは、空白に置き換えたタブの後の、値の位置とタブの列（replace_separator/3）
@@ -383,10 +383,19 @@ defmodule Exyaml.Loader do
           line: line,
           col: col
 
+      # 「[? a]」のように、値の印がないキーの後で終わるマップ。「{? a}」と同じように、空の値を補う
+      # yamerl 0.10.0は、「[」の中では補わないため、マップとして不正になる
+      {:yamerl_collection_end, line, col, :flow, :mapping} = token
+      when hd(state.flows) == :key ->
+        empty_tag = {:yamerl_tag, line, col, {:non_specific, ~c"?"}}
+        {:ok, fun} = number_anchors(fun, state).({:yamerl_mapping_value, line, col})
+        {:ok, fun} = fun.({:yamerl_scalar, line, col, empty_tag, :flow, :plain, []})
+        fun.(token)
+
       token when is_tuple(token) ->
         # フロー形式のコレクションの中には「...」を書けないので、要素として読む
         token = restore_colon(token, state.colons)
-        if state.flow_depth == 0, do: check_misplaced_directive(token)
+        if state.flows == [], do: check_misplaced_directive(token)
         check_tab_indent(token, state.tab)
         check_nested_key(token, state.prev)
         check_adjacent_value(token, state.last)
@@ -395,7 +404,7 @@ defmodule Exyaml.Loader do
           state
           | prev: position(token, state),
             last: if(value_end?(token), do: :value),
-            flow_depth: state.flow_depth + flow_change(token)
+            flows: track_flow(token, state.flows)
         }
 
         pass_token(fun, token, state)
@@ -553,7 +562,7 @@ defmodule Exyaml.Loader do
   # フロー形式の「[? : 1]」なら正しい。「? 」のない空のキーは、「:」と同じ位置になる
   defp position(
          {:yamerl_mapping_value, line, col},
-         %{prev: {:empty_key, line, key_col}, flow_depth: 0}
+         %{prev: {:empty_key, line, key_col}, flows: []}
        )
        when col > key_col,
        do: {:inner_value, line, col}
@@ -571,9 +580,24 @@ defmodule Exyaml.Loader do
 
   defp position(_token, _state), do: nil
 
-  defp flow_change({:yamerl_collection_start, _line, _col, _tag, :flow, _kind}), do: 1
-  defp flow_change({:yamerl_collection_end, _line, _col, :flow, _kind}), do: -1
-  defp flow_change(_token), do: 0
+  #
+  # 「{」や「[」ごとに、キーと値の印の状態を記録する
+  #
+  #   nil      キーも値の印もまだない
+  #   :key     キーの後に、値の印がまだない
+  #   :value   値の印がある
+  #   :invalid 「[? ? a]」や「[a: ? b]」のように、カンマを挟まずに、次のキーがある。
+  #            空の値を補わずに、エラーにする。「{」のマップの2つ目からのキーもこの状態になるが、
+  #            空の値はyamerlが補うので、影響しない
+  #
+  defp track_flow({:yamerl_collection_start, _line, _col, _tag, :flow, _kind}, flows),
+    do: [nil | flows]
+
+  defp track_flow({:yamerl_collection_end, _line, _col, :flow, _kind}, [_ | flows]), do: flows
+  defp track_flow({:yamerl_mapping_key, _line, _col}, [nil | flows]), do: [:key | flows]
+  defp track_flow({:yamerl_mapping_key, _line, _col}, [_ | flows]), do: [:invalid | flows]
+  defp track_flow({:yamerl_mapping_value, _line, _col}, [:key | flows]), do: [:value | flows]
+  defp track_flow(_token, flows), do: flows
 
   #
   # 「? 」の直後にあるブロック形式のマップが、「? 」か空のキーで始まるなら、エラーにする

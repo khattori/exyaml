@@ -63,7 +63,6 @@ value of another key, as in `"k:\n  : a"`.
 
 These forms raise `Exyaml.ParseError`, although they are valid YAML:
 
-- A key without a value after `? ` in a list, such as `[? a]`. Write `[a: ]` instead.
 - Many flow collections on the line after their tag, if there is another tag inside, such as
   `"k: !!map\n  {a: !!str b}"`. Write both on the same line, such as `k: !!map {a: !!str b}`.
 - A flow collection as a key, if there is a tag inside, after an empty value with a tag, such as

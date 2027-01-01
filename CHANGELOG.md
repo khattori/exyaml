@@ -3,6 +3,13 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Fixed
+
+- A key without a value after `? ` can be in a list. `"[? a, b]"` raised `Exyaml.ParseError`, and is
+  now loaded as `[%{"a" => nil}, "b"]`. ([#116](https://github.com/khattori/exyaml/issues/116))
+
 ## 0.9.0 (2027-01-01)
 
 ### Incompatible changes
