@@ -133,8 +133,8 @@ defmodule Exyaml.Loader do
 
   # %TAGの定義のうち、使う文字数
   #
-  # エラーメッセージなどが長くならないようにする。Exyamlが対応するタグは、どれもこれより短いため、
-  # 切り詰めても、対応していないタグが、対応するタグに変わることはない
+  # エラーメッセージなどが長くならないようにする。Exyamlが対応するタグは、すべての文字を「%74」の
+  # ように書いても、これより短いため、切り詰めても、読めるタグは変わらない
   @tag_prefix_limit 100
 
   # 長い数字を、少しずつ読ませるための区切り。最後の端数も分けて、数字の終わりで必ず調べる
@@ -385,7 +385,7 @@ defmodule Exyaml.Loader do
 
       token when is_tuple(token) ->
         # フロー形式のコレクションの中には「...」を書けないので、要素として読む
-        token = restore_colon(token, state.colons)
+        token = token |> restore_colon(state.colons) |> decode_tag(fun)
         if state.flow_depth == 0, do: check_misplaced_directive(token)
         check_tab_indent(token, state.tab)
         check_nested_key(token, state.prev)
@@ -418,6 +418,36 @@ defmodule Exyaml.Loader do
   end
 
   defp restore_colon(token, _colons), do: token
+
+  #
+  # 「!!s%74r」のように番号で書かれた文字を戻すと、対応するタグになるなら、そのタグに変える
+  #
+  # yamerl 0.10.0は、番号のまま比べるため、対応するタグでもエラーになる
+  #
+  # 対応していないタグは、エラーメッセージで入力のとおりに示すために、そのまま渡す
+  #
+  defp decode_tag(token, fun)
+       when elem(token, 0) in [:yamerl_scalar, :yamerl_collection_start] do
+    with {:yamerl_tag, line, col, [_ | _] = uri} <- elem(token, 3),
+         true <- ?% in uri,
+         decoded = decode_uri(uri),
+         true <- :get_constr |> fun.() |> yamerl_constr(:tags) |> List.keymember?(decoded, 0) do
+      put_elem(token, 3, {:yamerl_tag, line, col, decoded})
+    else
+      _ -> token
+    end
+  end
+
+  defp decode_tag(token, _fun), do: token
+
+  defguardp is_hex(char) when char in ?0..?9 or char in ?A..?F or char in ?a..?f
+
+  # 対応するタグはASCIIだけなので、1バイトずつ戻せばよい。「%」の後が16進数でなければ、そのまま残す
+  defp decode_uri([?%, high, low | rest]) when is_hex(high) and is_hex(low),
+    do: [List.to_integer([high, low], 16) | decode_uri(rest)]
+
+  defp decode_uri([char | rest]), do: [char | decode_uri(rest)]
+  defp decode_uri([]), do: []
 
   #
   # 前に「...」がないディレクティブをエラーにする

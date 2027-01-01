@@ -44,6 +44,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- Supported tags can be written with encoded characters, also in the prefix of a `%TAG`
+  directive. For example, `!!s%74r 1` is loaded as `"1"`, like `!!str 1`. Before, it raised
+  `Exyaml.ParseError`. ([#108](https://github.com/khattori/exyaml/issues/108))
 - Dumping to `/dev/stdout` or `/dev/stderr` no longer deletes the earlier output, or the old
   content with `>>`, if it is redirected to a file.
   ([#29](https://github.com/khattori/exyaml/issues/29))
