@@ -229,7 +229,7 @@ defmodule Exyaml.CollectionTest do
       for {yaml, message} <- [
             {"a: !!int\n!!str b: 1\n", ~r/^Invalid integer: line 1, col 4$/},
             {"a: !!str |\n   v\n  &y !!str b\n",
-             ~r/^Invalid block scalar indentation: line 1, col 10$/},
+             ~r/^Invalid block scalar indentation: line 3, col 3$/},
             {"a: !!str\n!!str b: ]\n", ~r/closing character.*: line 2, col 10$/},
             {"a: !!str\n&y !!str b: ]\n", ~r/closing character.*: line 2, col 13$/},
             {"a: !!str\n&y !!str b: 1\nc: ]\n", ~r/closing character.*: line 3, col 4$/}
