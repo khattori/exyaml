@@ -57,6 +57,50 @@ defmodule Exyaml.ErrorMessageTest do
     end
   end
 
+  test "an unfinished flow collection is shown instead of its valid last value" do
+    for {yaml, position} <- [
+          {"a: {!!bool true", "line 1, col 16"},
+          {"a: {!!null ~", "line 1, col 13"},
+          {"a: {!!float 1.5", "line 1, col 16"},
+          {"k: &x 1\na: {*x", "line 2, col 7"},
+          {"k: &x 1\na: {b: 1, *x\n", "line 2, col 13"}
+        ] do
+      assert {yaml, message(yaml)} == {yaml, "Unfinished flow collection: #{position}"}
+    end
+  end
+
+  test "the first error is shown if an alias or a value causes another one" do
+    for {yaml, message} <- [
+          {"[1}*x", ~r/^A mapping closing character .*: line 1, col 3$/},
+          {"{a: 1]*x", ~r/^A sequence closing character .*: line 1, col 6$/},
+          {"[1}*日", ~r/^A mapping closing character .*: line 1, col 3$/},
+          {"]*日", ~r/^The sequence closing character .*: line 1, col 1$/},
+          {"[[]*x, }", ~r/^No anchor corresponds to alias "x": line 1, col 4$/},
+          {"{a: !!bool x, b: 1]", ~r/^Invalid boolean: line 1, col 12$/},
+          {"- &x 1\n- []*x ]", ~r/^Unexpected alias "x": line 2, col 5$/}
+        ] do
+      assert message(yaml) =~ message
+    end
+  end
+
+  test "errors after a key without a value are shown with their cause" do
+    for {yaml, message} <- [
+          {"? a\nb: *日\n", "No anchor corresponds to alias \"日\": line 2, col 4"},
+          {"k:\n  ? a\nb: *日\n", "No anchor corresponds to alias \"日\": line 3, col 4"},
+          {"- 1\n*日\n!!str \n", "No anchor corresponds to alias \"日\": line 2, col 1"},
+          {"? a\nb: [!!bool x]\n", "Invalid boolean: line 2, col 12"},
+          {"? a\nb: !!null [1]\n", "Invalid null: line 2, col 11"}
+        ] do
+      assert {yaml, message(yaml)} == {yaml, message}
+    end
+  end
+
+  test "other errors without a known cause do not name an invalid character" do
+    for {yaml, line} <- [{"{\"c\" ? d}", 1}, {"a: 1\nb: {\n  \"c\" ? d\n}\n", 3}] do
+      assert {yaml, message(yaml)} == {yaml, "Unexpected or unsupported text: line #{line}"}
+    end
+  end
+
   test "flow collections that end after [ or a comma are unfinished" do
     for {yaml, position} <- [
           {"a: [", "line 1, col 5"},
@@ -75,10 +119,12 @@ defmodule Exyaml.ErrorMessageTest do
           {": a", "line 1, col 1"},
           {":\n", "line 1, col 1"},
           {"- x\n- : a\n", "line 2, col 3"},
-          {"-\n  : a", "line 2, col 3"}
+          {"-\n  : a", "line 2, col 3"},
+          {"a\n: 1", "line 2, col 1"}
         ] do
       assert {yaml, message(yaml)} ==
-               {yaml, "Unexpected or unsupported \":\" without a key: #{position}"}
+               {yaml,
+                "Unexpected or unsupported \":\" without a key on the same line: #{position}"}
     end
   end
 

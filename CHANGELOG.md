@@ -12,8 +12,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `Invalid boolean: line 1, col 11`, and `"a: {b"` raises
   `Unfinished flow collection: line 1, col 6`. The message also changes for invalid `!!null`
   values, some invalid `!!float` values, a `%TAG` line without a prefix, an unknown alias directly
-  after another value, and a `:` without a key, such as `": a"`, which is valid YAML but still not
-  supported in this form. ([#50](https://github.com/khattori/exyaml/issues/50))
+  after another value, and a `:` without a key on the same line, such as `": a"`, which is valid
+  YAML but [not supported](guides/limitations.md). ([#50](https://github.com/khattori/exyaml/issues/50))
 - `Invalid character found` shows the column, and no longer the line before the invalid character
   in some cases. ([#50](https://github.com/khattori/exyaml/issues/50))
 
