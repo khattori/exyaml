@@ -444,6 +444,113 @@ defmodule Exyaml.FileWriterTest do
     end
   end
 
+  describe "the standard output or error that is redirected to a file" do
+    for {fd, device, name} <- [{1, ":stdio", "stdout"}, {2, ":stderr", "stderr"}],
+        locale <- ["C.UTF-8", "C"] do
+      test "is continued for #{name} with LC_ALL=#{locale}", %{tmp_dir: dir} do
+        # longer than one chunk, with characters of different sizes at the borders
+        long = String.duplicate("aé日😀", 50_000)
+        link = Path.join(dir, "link")
+        File.ln_s!("/dev/#{unquote(name)}", link)
+
+        code = """
+        [link] = System.argv()
+        long = String.duplicate("a\\u00e9\\u65e5\\u{1f600}", 50_000)
+        IO.puts(#{unquote(device)}, "before")
+        for path <- ["/dev/#{unquote(name)}", "/dev/fd/#{unquote(fd)}", link] do
+          :ok = Exyaml.dump(path, long)
+          :ok = Exyaml.dump_all(path, ["\\u00e9", "b"])
+          :ok = Exyaml.dump_all(path, [])
+          # nothing is written if dumping fails
+          try do
+            Exyaml.dump_all(path, ["lost", {1, 2}])
+          rescue
+            FunctionClauseError -> IO.puts(#{unquote(device)}, "failed")
+          end
+        end
+        IO.puts(#{unquote(device)}, "after")
+        """
+
+        written = String.duplicate(long <> "\n---\né\n---\nb\nfailed\n", 3)
+        expected = "before\n" <> written <> "after\n"
+
+        for {redirect, old} <- [{">", ""}, {">>", "old\n"}] do
+          out = Path.join(dir, "out.yml")
+          File.write!(out, "old\n")
+          tmp = Path.join(dir, "tmp")
+          File.mkdir_p!(tmp)
+
+          command = "out=$1; shift; exec \"$@\" #{unquote(fd)}#{redirect}\"$out\""
+          code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+          args = ["-c", command, "sh", out, "elixir" | code_paths] ++ ["-e", code, link]
+          env = [{"LC_ALL", unquote(locale)}, {"TMPDIR", tmp}]
+          {_, 0} = System.cmd("sh", args, env: env, stderr_to_stdout: true)
+
+          # Elixir warns on the standard error about a locale that is not UTF-8
+          content = File.read!(out)
+          assert String.starts_with?(content, old)
+          assert [_, rest] = String.split(content, "before\n", parts: 2)
+          assert "before\n" <> rest == expected
+          assert File.ls!(tmp) == []
+        end
+      end
+    end
+
+    test "does not mix the output of several processes", %{tmp_dir: dir} do
+      code = ~S"""
+      1..4
+      |> Enum.map(fn i ->
+        data = List.duplicate(String.duplicate("#{i}x", 25), 20_000)
+        Task.async(fn -> Exyaml.dump("/dev/stdout", data) end)
+      end)
+      |> Task.await_many(60_000)
+      """
+
+      lines = dir |> run_redirected("", ">", code) |> String.split("\n", trim: true)
+      assert length(lines) == 80_000
+      expected = for i <- 1..4, do: "- " <> String.duplicate("#{i}x", 25)
+      assert lines |> Enum.dedup() |> Enum.sort() == expected
+    end
+
+    test "raises an ArgumentError if the device has terminated", %{tmp_dir: dir} do
+      code = ~S"""
+      # stopping the process would stop the whole Erlang VM
+      Process.unregister(:user)
+
+      try do
+        Exyaml.dump("/dev/stdout", "new")
+      rescue
+        error -> File.write!(hd(System.argv()), inspect(error.__struct__))
+      end
+
+      System.halt(0)
+      """
+
+      run_redirected(dir, "", ">", code)
+      assert File.read!(Path.join(dir, "result")) == "ArgumentError"
+    end
+
+    test "is written also if its file is read-only", %{tmp_dir: dir} do
+      code = ~S"""
+      IO.puts("before")
+      Exyaml.dump("/dev/stdout", "new")
+      IO.puts("after")
+      """
+
+      assert run_redirected(dir, "chmod 400 \"$out\"", ">", code) == "before\nnew\nafter\n"
+    end
+
+    # The code gets the path of a file for its result
+    defp run_redirected(dir, setup, redirect, code) do
+      out = Path.join(dir, "out.yml")
+      command = "out=$1; shift; exec #{redirect}\"$out\"; #{setup}\nexec elixir \"$@\""
+      code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+      args = ["-c", command, "sh", out | code_paths] ++ ["-e", code, Path.join(dir, "result")]
+      {_, 0} = System.cmd("sh", args, env: [{"LC_ALL", "C.UTF-8"}])
+      File.read!(out)
+    end
+  end
+
   test "a device is written directly" do
     assert Exyaml.dump("/dev/null", "new") == :ok
     assert File.stat!("/dev/null").type == :device

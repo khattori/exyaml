@@ -6,6 +6,16 @@ defmodule Exyaml.FileWriter do
 
   import Bitwise
 
+  # 標準出力と標準エラー出力を指すパスと、それを開いているプロセス
+  @standard_devices %{
+    "/dev/stdout" => :user,
+    "/dev/fd/1" => :user,
+    "/proc/self/fd/1" => :user,
+    "/dev/stderr" => :standard_error,
+    "/dev/fd/2" => :standard_error,
+    "/proc/self/fd/2" => :standard_error
+  }
+
   #
   # pathに書き出すためのデバイスをfunに渡す
   #
@@ -16,23 +26,44 @@ defmodule Exyaml.FileWriter do
 
   def write(path, fun) do
     case File.stat(path) do
-      {:ok, %File.Stat{type: :regular, access: access} = stat}
-      when access in [:write, :read_write] ->
-        write_via_tmp(path, path, stat, fun)
+      {:ok, %File.Stat{type: :regular} = stat} ->
+        case standard_device(Path.absname(path)) do
+          nil -> write_to_file(path, stat, fun)
+          # 既に開いているため、パスでは書き込めないファイルでも書ける
+          device -> write_to_standard_device(device, fun)
+        end
 
       # まだないファイルは、途中までの内容が残らないように、必ず名前の変更で作る
       {:error, :enoent} ->
         write_via_tmp(follow_links(path), path, nil, fun)
 
       # デバイスなどは置き換えられないため、直接書き出す
-      # 書き込めないファイルやディレクトリの場合は、ここで開くときにエラーになる
       _ ->
-        File.open!(path, [:write, :utf8], fun)
-        :ok
+        write_directly(path, fun)
     end
   end
 
+  defp write_to_file(path, %File.Stat{access: access} = stat, fun)
+       when access in [:write, :read_write],
+       do: write_via_tmp(path, path, stat, fun)
+
+  defp write_to_file(path, _stat, fun), do: write_directly(path, fun)
+
+  # 書き込めないファイルやディレクトリの場合は、開くときにエラーになる
+  defp write_directly(path, fun) do
+    File.open!(path, [:write, :utf8], fun)
+    :ok
+  end
+
   defp follow_links(path) do
+    case next_link(path) do
+      nil -> path
+      target -> follow_links(target)
+    end
+  end
+
+  # リンクを1つだけたどる。リンクでなければnilを返す
+  defp next_link(path) do
     # File.read_link/1は、リンク先の名前がUTF-8でないとエラーになる
     case :file.read_link_all(path) do
       {:ok, target} ->
@@ -40,12 +71,52 @@ defmodule Exyaml.FileWriter do
 
         # ディレクトリもリンクの場合があるため、「..」はここでは解決しない
         if Path.type(target) == :absolute,
-          do: follow_links(target),
-          else: path |> Path.dirname() |> Path.join(target) |> follow_links()
+          do: target,
+          else: path |> Path.dirname() |> Path.join(target)
 
       {:error, _reason} ->
-        path
+        nil
     end
+  end
+
+  # pathが標準出力などを指していれば、それを開いているプロセスを返す
+  defp standard_device(nil), do: nil
+
+  defp standard_device(path),
+    do: @standard_devices[path] || path |> next_link() |> standard_device()
+
+  #
+  # ファイルにリダイレクトされた標準出力などの続きに書き出す
+  #
+  # パスで開き直すと書き込む位置が先頭に戻り、それまでの出力を上書きするため、
+  # 既に開いているプロセスを通して書く
+  #
+  defp write_to_standard_device(device, fun) do
+    # 途中で失敗したら何も書かず、ほかのプロセスの出力も途中に入らないように、全体を1回で書く
+    {:ok, text} =
+      StringIO.open("", fn io ->
+        fun.(io)
+        {"", output} = StringIO.contents(io)
+        output
+      end)
+
+    case :io.getopts(device) do
+      # ロケールがUTF-8でない場合も、ファイルと同じUTF-8で書く
+      opts when is_list(opts) ->
+        if opts[:encoding] == :latin1,
+          do: write_bytes(device, text),
+          else: IO.write(device, text)
+
+      # プロセスが止まっている場合は、書き込むときに理由の分かるエラーになる
+      {:error, _reason} ->
+        IO.write(device, text)
+    end
+  end
+
+  defp write_bytes(device, text) do
+    # IO.binwrite/2は、失敗してもエラーにならない版がある
+    with {:error, reason} <- :file.write(device, text),
+         do: raise(ErlangError, original: reason)
   end
 
   # given_pathは、呼び出し元が渡したパス。リンクをたどる前のもので、エラーで示すために使う
