@@ -97,6 +97,24 @@ defmodule Exyaml.EmptyFlowValueTest do
     end
   end
 
+  # yamerl 0.10.0 does not stop if the input ends after ":" inside brackets
+  @tag timeout: 10_000
+  test "input that ends after a colon is unfinished" do
+    for start <- [
+          "k: [{a}, ",
+          "k: [&x , ",
+          "k: [!!str , ",
+          "k: [{a},\n ",
+          "- [[a: ], ",
+          "k: {z: [{a}, "
+        ],
+        last <- ["b:", ":", "\"b\":", "[b]:", "&y b:"] do
+      assert_raise Exyaml.ParseError, ~r/^Unfinished flow collection: /, fn ->
+        Exyaml.loads(start <> last)
+      end
+    end
+  end
+
   test "errors after an empty value show their position" do
     for {yaml, message} <- [
           {"k: [{a}, b: 1", "Unfinished flow collection: line 1, col 14"},
