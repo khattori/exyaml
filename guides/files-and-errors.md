@@ -29,6 +29,11 @@ The locale must use UTF-8, for example `LANG=C.UTF-8`. With another locale, such
 UTF-8 too: unlike in a file, invalid bytes in the standard input are not reported, but
 garbled.
 
+The paths `/dev/stdout` and `/dev/stderr` can be used for dumping too. The output is always
+in UTF-8. If it is redirected to a file, it is added after the earlier output, and nothing
+is written if the data cannot be dumped. If the disk is full, however, the output can be
+incomplete, and an `ErlangError` is usually raised.
+
 You can also pass an open device. Open files with `:utf8`:
 
 ```elixir

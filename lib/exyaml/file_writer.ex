@@ -6,6 +6,19 @@ defmodule Exyaml.FileWriter do
 
   import Bitwise
 
+  # 標準出力と標準エラー出力を指すパスと、それを開いているプロセス
+  @standard_devices %{
+    "/dev/stdout" => :user,
+    "/dev/fd/1" => :user,
+    "/proc/self/fd/1" => :user,
+    "/dev/stderr" => :standard_error,
+    "/dev/fd/2" => :standard_error,
+    "/proc/self/fd/2" => :standard_error
+  }
+
+  # 標準出力などに一度に書く文字数
+  @chunk_size 65_536
+
   #
   # pathに書き出すためのデバイスをfunに渡す
   #
@@ -18,7 +31,10 @@ defmodule Exyaml.FileWriter do
     case File.stat(path) do
       {:ok, %File.Stat{type: :regular, access: access} = stat}
       when access in [:write, :read_write] ->
-        write_via_tmp(path, path, stat, fun)
+        case standard_device(Path.absname(path)) do
+          nil -> write_via_tmp(path, path, stat, fun)
+          device -> write_to_standard_device(device, path, stat, fun)
+        end
 
       # まだないファイルは、途中までの内容が残らないように、必ず名前の変更で作る
       {:error, :enoent} ->
@@ -33,6 +49,14 @@ defmodule Exyaml.FileWriter do
   end
 
   defp follow_links(path) do
+    case next_link(path) do
+      nil -> path
+      target -> follow_links(target)
+    end
+  end
+
+  # リンクを1つだけたどる。リンクでなければnilを返す
+  defp next_link(path) do
     # File.read_link/1は、リンク先の名前がUTF-8でないとエラーになる
     case :file.read_link_all(path) do
       {:ok, target} ->
@@ -40,12 +64,61 @@ defmodule Exyaml.FileWriter do
 
         # ディレクトリもリンクの場合があるため、「..」はここでは解決しない
         if Path.type(target) == :absolute,
-          do: follow_links(target),
-          else: path |> Path.dirname() |> Path.join(target) |> follow_links()
+          do: target,
+          else: path |> Path.dirname() |> Path.join(target)
 
       {:error, _reason} ->
-        path
+        nil
     end
+  end
+
+  # pathが標準出力などを指していれば、それを開いているプロセスを返す
+  defp standard_device(nil), do: nil
+
+  defp standard_device(path),
+    do: @standard_devices[path] || path |> next_link() |> standard_device()
+
+  #
+  # ファイルにリダイレクトされた標準出力などの続きに書き出す
+  #
+  # パスで開き直すと書き込む位置が先頭に戻り、それまでの出力を上書きするため、
+  # 既に開いているプロセスを通して書く
+  #
+  defp write_to_standard_device(device, path, stat, fun) do
+    tmp =
+      case create_tmp_in_system_dir(:enoent) do
+        {:ok, tmp} -> tmp
+        {:error, action, reason} -> raise File.Error, reason: reason, action: action, path: path
+      end
+
+    write_tmp(tmp, path, stat, fun)
+
+    try do
+      # ロケールがUTF-8でない場合も、ファイルと同じUTF-8で書く
+      raw? = :io.getopts(device)[:encoding] == :latin1
+      File.open!(tmp, [:read, :utf8], &copy_to_device(&1, device, raw?))
+    after
+      File.rm(tmp)
+    end
+  end
+
+  defp copy_to_device(source, device, raw?) do
+    case IO.read(source, @chunk_size) do
+      :eof ->
+        :ok
+
+      text when is_binary(text) ->
+        write_to_device(device, text, raw?)
+        copy_to_device(source, device, raw?)
+    end
+  end
+
+  defp write_to_device(device, text, false), do: IO.write(device, text)
+
+  defp write_to_device(device, text, true) do
+    # IO.binwrite/2は、失敗してもエラーにならない版がある
+    with {:error, reason} <- :file.write(device, text),
+         do: raise(ErlangError, original: reason)
   end
 
   # given_pathは、呼び出し元が渡したパス。リンクをたどる前のもので、エラーで示すために使う

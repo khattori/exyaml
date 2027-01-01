@@ -444,6 +444,59 @@ defmodule Exyaml.FileWriterTest do
     end
   end
 
+  describe "the standard output or error that is redirected to a file" do
+    for {fd, device, name} <- [{1, ":stdio", "stdout"}, {2, ":stderr", "stderr"}],
+        locale <- ["C.UTF-8", "C"] do
+      test "is continued for #{name} with LC_ALL=#{locale}", %{tmp_dir: dir} do
+        # longer than one chunk, with characters of different sizes at the borders
+        long = String.duplicate("aé日😀", 50_000)
+        link = Path.join(dir, "link")
+        File.ln_s!("/dev/#{unquote(name)}", link)
+
+        code = """
+        [link] = System.argv()
+        long = String.duplicate("a\\u00e9\\u65e5\\u{1f600}", 50_000)
+        IO.puts(#{unquote(device)}, "before")
+        for path <- ["/dev/#{unquote(name)}", "/dev/fd/#{unquote(fd)}", link] do
+          :ok = Exyaml.dump(path, long)
+          :ok = Exyaml.dump_all(path, ["\\u00e9", "b"])
+          :ok = Exyaml.dump_all(path, [])
+          # nothing is written if dumping fails
+          try do
+            Exyaml.dump_all(path, ["lost", {1, 2}])
+          rescue
+            FunctionClauseError -> IO.puts(#{unquote(device)}, "failed")
+          end
+        end
+        IO.puts(#{unquote(device)}, "after")
+        """
+
+        written = String.duplicate(long <> "\n---\né\n---\nb\nfailed\n", 3)
+        expected = "before\n" <> written <> "after\n"
+
+        for {redirect, old} <- [{">", ""}, {">>", "old\n"}] do
+          out = Path.join(dir, "out.yml")
+          File.write!(out, "old\n")
+          tmp = Path.join(dir, "tmp")
+          File.mkdir_p!(tmp)
+
+          command = "out=$1; shift; exec \"$@\" #{unquote(fd)}#{redirect}\"$out\""
+          code_paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+          args = ["-c", command, "sh", out, "elixir" | code_paths] ++ ["-e", code, link]
+          env = [{"LC_ALL", unquote(locale)}, {"TMPDIR", tmp}]
+          {_, 0} = System.cmd("sh", args, env: env, stderr_to_stdout: true)
+
+          # Elixir warns on the standard error about a locale that is not UTF-8
+          content = File.read!(out)
+          assert String.starts_with?(content, old)
+          assert [_, rest] = String.split(content, "before\n", parts: 2)
+          assert "before\n" <> rest == expected
+          assert File.ls!(tmp) == []
+        end
+      end
+    end
+  end
+
   test "a device is written directly" do
     assert Exyaml.dump("/dev/null", "new") == :ok
     assert File.stat!("/dev/null").type == :device

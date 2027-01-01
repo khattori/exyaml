@@ -142,11 +142,11 @@ See [Files, streams and errors](files-and-errors.md#standard-input-and-output-an
 
 ## Dumping
 
-### Dumping to `/dev/stdout` can delete earlier output
+### Dumping to `/dev/fd/3` can delete earlier output
 
-If the standard output is redirected to a file, `Exyaml.dump("/dev/stdout", data)`
-overwrites what was written before. Use `Exyaml.dump(data)` instead.
-([#29](https://github.com/khattori/exyaml/issues/29))
+If a file descriptor other than the standard output and the standard error is redirected to
+a file, dumping to its path, such as `/dev/fd/3`, overwrites what was written before.
+`/dev/stdout` and `/dev/stderr` do not have this limitation.
 
 ### The output format cannot be configured
 
