@@ -59,13 +59,20 @@ iex> Exyaml.loads("null: a\nb: 1\n")
 Later keys can be empty, as in `"b: 1\n: a"`, and so can the first key of a mapping that is the
 value of another key, as in `"k:\n  : a"`.
 
-### Some flow collections with an empty value cannot be loaded
+### Some flow collections with empty values or tags cannot be loaded
 
-A flow collection with an empty value raises `Exyaml.ParseError`, although it is valid YAML,
-if it is on the line after `key:`, or after `: `, and another key of the same mapping follows.
-Examples are `"k:\n  {a}\nl: 1"` and `"? k\n: {a}\nl: 1"`. Write the empty value explicitly,
-such as `{a: null}`, or write the collection directly after the key, such as `k: {a}`.
-([#82](https://github.com/khattori/exyaml/issues/82))
+These forms raise `Exyaml.ParseError`, although they are valid YAML:
+
+- A pair without braces after an empty item that has an anchor or a tag, in a list that does not
+  start its line, such as `k: [&x , a: 1]`. Write the empty item explicitly, such as
+  `k: [&x null, a: 1]`. The same applies after a flow collection with an empty value inside,
+  such as `k: [{a}, b: 1]`. Write `k: [{a: null}, b: 1]`.
+- A key without a value after `? ` in a list, such as `[? a]`. Write `[a: ]` instead.
+- Many flow collections on the line after their tag, if there is another tag inside, such as
+  `"k: !!map\n  {a: !!str b}"`. Write both on the same line, such as `k: !!map {a: !!str b}`.
+- A flow collection as a key, if there is a tag inside, after an empty value with a tag, such as
+  `k: {a: !!str , [!!str b]: 1}`. Write the empty value explicitly, such as
+  `k: {a: !!str "", [!!str b]: 1}`.
 
 ### Some text that needs quotes is loaded without them
 

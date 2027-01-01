@@ -102,6 +102,13 @@ defmodule Exyaml.Loader do
   # タグで始まる行。タグの前に、アンカーがあってもよい
   @re_tagged_line ~r/^( *+(?:&[^\s,\[\]{}]++([ \t]++))?+)(!.*)$/s
 
+  # 「,」の後のタグ。タグの前に、アンカーがあってもよい
+  @re_flow_tag ~r/,[ \t]*+(?:(&[^\s,\[\]{}]++)([ \t]++))?+(?=!)/
+
+  # 「,」の前の、タグだけの値。タグの後に、アンカーがあってもよい。タグは、前の行にあるかもしれない
+  # 「!」の多い長い単語でも時間がかからないように、単語の始めからだけ調べる
+  @re_empty_tagged ~r/(?:^|(?<![^\s,\[\]{}])[^\s,\[\]{}!]*+![^\s,\[\]{}]*+)[ \t]*+(?:&[^\s,\[\]{}]++[ \t]*+)?+,/
+
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
@@ -627,6 +634,7 @@ defmodule Exyaml.Loader do
       Regex.match?(@re_document_sep, data) ->
         # ディレクティブは、次の「---」のドキュメントだけに効く
         {doc, parser} = parser_restart(parser, "", line, true)
+        {parser, data} = requeue_flow_tags(parser, data)
         feed_line(parser, data, doc)
 
       document_end?(parser, data) ->
@@ -637,6 +645,8 @@ defmodule Exyaml.Loader do
 
         {parser, data} =
           parser |> close_pending_keys(data) |> end_implicit_key(data) |> requeue_tag(data)
+
+        {parser, data} = requeue_flow_tags(parser, data)
 
         if key && try_line(parser, data) == :crash, do: check_crashed_key(parser, data, key)
 
@@ -1415,12 +1425,51 @@ defmodule Exyaml.Loader do
              ik_stack: [impl_key(key, possible: false) | rest],
              # 補った改行の分だけ、エラーの位置がずれないようにする
              line: line - String.length(@flush)
-           ),
-         true <- try_line(new_parser, data) != :crash do
-      new_parser
+           ) do
+      Enum.find_value([& &1, &emit_tokens/1], parser, fn prepare ->
+        candidate = prepare.(new_parser)
+        if candidate && try_line(candidate, data) != :crash, do: candidate
+      end)
     else
       _ -> parser
     end
+  end
+
+  #
+  # 「k:」の次の行の「{a}」のように、次の行の前に閉じるブロック形式のコレクションがなければ、
+  # 待つのをやめさせても、空の値が補われるのは、次の行のキーの位置を決めた後になる
+  # 仮のアンカーを読ませて、その前のトークンをすべて処理させ、アンカーだけを取り除く
+  #
+  defp emit_tokens(parser) do
+    bcoll(indent: indent) = get_parser_collection(parser)
+
+    with {:continue, fed} <-
+           next_chunk(parser, String.duplicate(" ", indent) <> "&x" <> @spaces, false),
+         yamerl_parser(
+           tokens: [{:yamerl_anchor, _, _, ~c"x"}],
+           tks_first_idx: first,
+           token_fun: token_fun,
+           last_token: last_token,
+           last_tag: last_tag,
+           last_anchor: last_anchor
+         ) <- fed do
+      yamerl_parser(parser,
+        tokens: [],
+        tks_queued: 0,
+        tks_first_idx: first,
+        token_fun: token_fun,
+        last_token: last_token,
+        last_tag: last_tag,
+        last_anchor: last_anchor
+      )
+    else
+      _ -> nil
+    end
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> nil
+  catch
+    {:yamerl_exception, _errors} -> nil
   end
 
   # 時間がかからないように、空の値がありうる場合だけを調べる
@@ -1451,6 +1500,8 @@ defmodule Exyaml.Loader do
          # 時間がかからないように、待っているタグがなければ、行を試しに読ませない
          true <- pending_tag?(try_line(parser, "")),
          :error <- try_line(parser, data),
+         # 文字列の中の「!」は、タグではない
+         true <- parsing_state(parser, @spaces) not in [:quoted_text, :block_text],
          new_parser = parser |> feed_before_tag(before, blanks, data) |> requeue_last_tag(),
          true <- try_line(new_parser, tagged) != :crash do
       {new_parser, tagged}
@@ -1489,6 +1540,59 @@ defmodule Exyaml.Loader do
   end
 
   defp pending_tag?(_failed), do: false
+
+  #
+  # 「k: {a: !!str , !!str b: 1}」のように、「{」の中で、タグだけの値の後に、タグの付いたキーが
+  # 続くなら、前のタグが前の値に付くようにする。パーサーと、残りの入力を返す
+  #
+  # 原因と、タグを戻す理由は、requeue_tag/2と同じ。キーと同じ行で始まる「{」の中では、次のキーの
+  # 「:」などを読むまで、空の値が補われない
+  #
+  defp requeue_flow_tags(parser, data) do
+    with true <- String.contains?(data, "!"),
+         [_ | _] = spots <- Regex.scan(@re_flow_tag, data, return: :index),
+         # 時間がかからないように、「,」の前に待っているタグがなければ、行を試しに読ませない
+         true <- Regex.match?(@re_empty_tagged, data) or pending_tag?(parser),
+         :error <- try_line(parser, data),
+         {new_parser, start} =
+           Enum.reduce(spots, {parser, 0}, &requeue_flow_tag(&1, &2, data)),
+         rest = binary_part(data, start, byte_size(data) - start),
+         true <- try_line(new_parser, rest) != :crash do
+      {new_parser, rest}
+    else
+      _ -> {parser, data}
+    end
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> {parser, data}
+  catch
+    {:yamerl_exception, _errors} -> {parser, data}
+  end
+
+  # startは、次に入力する位置
+  defp requeue_flow_tag([{pos, length} | anchor], {parser, start}, data) do
+    stop = pos + length
+    {[], fed} = feed_line(parser, binary_part(data, start, stop - start), [])
+
+    with :next_token <- parsing_state(fed, @spaces),
+         spaced = feed_spaces(fed),
+         yamerl_parser(cur_coll: fcoll(kind: :mapping)) <- spaced do
+      {requeue_last_tag(move_flow_anchor(fed, spaced, anchor, data)), stop}
+    else
+      _ -> {fed, stop}
+    end
+  end
+
+  # 「&y !!seq [b]:」のアンカーが、中の値に付かないようにする（feed_before_tag/4と同じ）
+  defp move_flow_anchor(fed, spaced, [{pos, _}, {blanks_pos, blanks_length}], data) do
+    rest = binary_part(data, pos, byte_size(data) - pos)
+
+    if match?([_, _, _], Regex.run(@re_anchor, rest)),
+      do: move_anchor(fed, binary_part(data, blanks_pos, blanks_length)),
+      else: spaced
+  end
+
+  defp move_flow_anchor(_fed, spaced, [], _data), do: spaced
 
   # 行のタグの前まで入力する
   defp feed_before_tag(parser, before, blanks, data) do
@@ -1764,7 +1868,7 @@ defmodule Exyaml.Loader do
         # yamerl 0.10.0は、キーの印を入れる位置を誤り、ArgumentError が発生する
         #
         # 括弧の閉じ間違いなど、先に見つかるエラーがあれば、それを示す
-        # 正しい入力のこと（#82）も、示す位置がキーではないこともあるため、どちらでも正しい表現にする
+        # 正しい入力のことも、示す位置がキーではないこともあるため、どちらでも正しい表現にする
         #
         [impl_key(line: line, col: col) | _] =
           parser |> feed_until_crash(data) |> yamerl_parser(:ik_stack)
