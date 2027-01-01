@@ -103,6 +103,42 @@ defmodule Exyaml.ColonTextTest do
     ])
   end
 
+  test "text that starts with a colon raises the same errors as other text" do
+    for {yaml, message} <- [
+          {"a:\n  :[b]\n  c: 1\n", "Key without \"? \" spans several lines: line 2, col 3"},
+          {"&x :[b]\na: ", "Key without \"? \" spans several lines: line 1, col 1"},
+          {"&x :[b]\n: a\n",
+           "Unexpected or unsupported \":\" without a key on the same line: line 2, col 1"},
+          {"a: !!map\n  :[b]\n", "Invalid mapping: line 2, col 3"},
+          {"a: &x\n  &y :[b]\n",
+           "Multiple anchor properties attached to one node: the last one will be used: line 2, col 3"},
+          {"a: !!map\n  !!str :[b]\n",
+           "Multiple tag properties attached to one node: the last one will be used: line 2, col 3"}
+        ] do
+      assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
+
+      other = String.replace(yaml, ":[b]", "xxxx")
+      assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(other) end
+    end
+  end
+
+  test "brackets in text that starts with a colon can be closed on a later line" do
+    check([{"a:\n  :{b: 1,\n   c}\n", %{"a" => %{":{b" => "1, c}"}}}])
+
+    for yaml <- [
+          "a: 1\n:{b: 1,\n  c: 2}\n",
+          "a:\n  :{b: 1,\n   c: 2}\n",
+          "? a\n:{b: 1,\n  c: 2}\n"
+        ] do
+      assert_raise Exyaml.ParseError, ~r/^Block mapping value not allowed here: line 3/, fn ->
+        Exyaml.loads(yaml)
+      end
+    end
+
+    message = "Expected sequence entry or mapping implicit key not found: line 3, col 3"
+    assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads("a:\n  :{b: 1,\n  c}\n") end
+  end
+
   test "a long key can start with a colon and a bracket" do
     key = ":[" <> String.duplicate("z", 4_000_000) <> "]"
     assert Exyaml.loads("? a\n#{key}: 1\n") == %{"a" => nil, key => 1}
