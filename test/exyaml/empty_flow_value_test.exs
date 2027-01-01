@@ -71,6 +71,19 @@ defmodule Exyaml.EmptyFlowValueTest do
     end
   end
 
+  test "long lines after an empty value are loaded" do
+    a = %{"a" => nil}
+    text = String.duplicate("語 w", 30_000)
+    items = Enum.map_join(1..300, ", ", &"{a}, #{String.duplicate("x", &1)}: #{&1}")
+    loaded = Enum.flat_map(1..300, &[a, %{String.duplicate("x", &1) => &1}])
+
+    check([
+      {"k: [{a}, #{text}]", %{"k" => [a, text]}},
+      {"k: [{a}, b: #{text}, {a}, c: #{text}]", %{"k" => [a, %{"b" => text}, a, %{"c" => text}]}},
+      {"k: [#{items}]", %{"k" => loaded}}
+    ])
+  end
+
   test "an empty value at the end of the input can follow another empty value" do
     # the last characters are parsed at once
     for first <- ["&x", "{a}", "[a: ]", "!!str"], break <- ["", "\n", " ", "\n\n", " # c"] do
@@ -97,6 +110,11 @@ defmodule Exyaml.EmptyFlowValueTest do
           {"- [1] x\n:[b]\n", "token: line 1, col 7"},
           {"- {a} x\n:[b]\n", "token: line 1, col 7"},
           {"- !!str !!int z\n:[b]\n", "the last one will be used: line 1, col 9"},
+          {"- [1] x\n: 1", "token: line 1, col 7"},
+          {"- {a} x\n:\n", "token: line 1, col 7"},
+          {"- {a} x\n:", "token: line 1, col 7"},
+          {"- {a} x\n\n :", "token: line 1, col 7"},
+          {"- {a}\n%TAG ! x\n:[b]\n", "Missing \"...\" before a directive: line 2, col 1"},
           {"- {a}\nx\n:[b]\n", "implicit key not found: line 2, col 1"},
           {"- {a}\n:[b]\n", "without a key on the same line: line 2, col 1"},
           {"k: [{a}, b\n  c: 1]", "Key without \"? \" spans several lines: line 1, col 10"}

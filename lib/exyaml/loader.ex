@@ -1880,9 +1880,11 @@ defmodule Exyaml.Loader do
   # キーの印を入れる。「k: [{a}, b: 1]」や「- {a}」の次の行の「b: 1」のように、番号を覚えた後で、
   # 前の空の値を補うと、番号がずれて、ArgumentErrorになる
   #
-  # ずれたら、1文字ずつ与え直して、そのたびに番号を直す。ずれたまま続けると、後で覚えた正しい番号と
-  # 混ざって直せなくなるため、例外にならなくても、必ずここで直す
+  # ずれたら、ずれる所だけを1文字ずつ与え直して、番号を直す。ずれたまま続けると、後で覚えた正しい
+  # 番号と混ざって直せなくなるため、例外にならなくても、必ずここで直す
   #
+  @piece_size 1024
+
   defp feed_yamerl(parser, data, last?) do
     case :yamerl_constr.next_chunk(parser, data, last?) do
       {:continue, new_parser} = result ->
@@ -1900,11 +1902,40 @@ defmodule Exyaml.Loader do
     if last?, do: end_shifted(parser), else: {:continue, parser}
   end
 
+  # 長い行でも時間がかからないように、分けて与え、ずれる部分だけを1文字ずつ与え直す
   defp feed_shifted(parser, data) do
-    for char <- String.codepoints(data), reduce: parser do
+    case split_piece(data, @piece_size) do
+      {"", ""} -> parser
+      {piece, rest} -> parser |> feed_piece(piece) |> feed_shifted(rest)
+    end
+  end
+
+  defp feed_piece(parser, piece) do
+    {:continue, new_parser} = :yamerl_constr.next_chunk(parser, piece, false)
+    if key_shift(new_parser) == 0, do: new_parser, else: feed_chars(parser, piece)
+  rescue
+    ArgumentError -> feed_chars(parser, piece)
+  end
+
+  defp feed_chars(parser, piece) do
+    for char <- String.codepoints(piece), reduce: parser do
       parser ->
         {:continue, parser} = :yamerl_constr.next_chunk(parser, char, false)
         shift_keys(parser, key_shift(parser))
+    end
+  end
+
+  # 文字の途中では分けない
+  defp split_piece(data, size) do
+    case data do
+      <<_piece::binary-size(^size), byte, _rest::binary>> when byte in 0x80..0xBF ->
+        split_piece(data, size + 1)
+
+      <<piece::binary-size(^size), rest::binary>> ->
+        {piece, rest}
+
+      _ ->
+        {data, ""}
     end
   end
 
@@ -2258,7 +2289,9 @@ defmodule Exyaml.Loader do
        ) do
     # 「- [1] x」の「x」のように、前の行の誤りが、まだ処理されずに残っていれば、それを示す
     # 空白を渡すのは、last_chunk/1と同じ理由
-    with {:error, {_, _, _, _, _, name, _, _} = error} <- syntax_error(parser, " ", true),
+    with {:error, {_, _, _, _, _, name, _, _} = error} <-
+           syntax_error(hide_colon(parser, line, col), " ", true),
+         true <- error_position(error) < {line, col},
          true <-
            name in [
              :unexpected_token,
@@ -2266,7 +2299,7 @@ defmodule Exyaml.Loader do
              :multiple_tag_properties,
              :multiple_anchor_properties
            ],
-         do: raise_parse_error(error)
+         do: error |> explain_directive(parser) |> raise_parse_error()
 
     raise Exyaml.ParseError,
       message: ~s(Unexpected or unsupported ":" without a key on the same line),
@@ -2361,6 +2394,22 @@ defmodule Exyaml.Loader do
       {:yamerl_exception, errors} -> {:error, first_error(errors)}
     end
   end
+
+  # その位置の「:」が、yamerlが処理せずに待っている末尾の数文字にあれば、そこから後を空白に置き換える
+  defp hide_colon(parser, line, col) do
+    chars = blank_from(get_parser_chars(parser), get_parser_pos(parser), line: line, column: col)
+    yamerl_parser(parser, chars: chars)
+  end
+
+  defp blank_from([?: | _] = chars, pos, pos), do: Enum.map(chars, fn _ -> ?\s end)
+
+  defp blank_from([?\n | chars], [line: line, column: _col], pos),
+    do: [?\n | blank_from(chars, [line: line + 1, column: 1], pos)]
+
+  defp blank_from([char | chars], [line: line, column: col], pos),
+    do: [char | blank_from(chars, [line: line, column: col + 1], pos)]
+
+  defp blank_from([], _start, _pos), do: []
 
   defp ignore_token(_token_fun, token) when is_tuple(token), do: :ok
   defp ignore_token(token_fun, request), do: token_fun.(request)
