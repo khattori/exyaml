@@ -13,7 +13,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   `"k: !!map\n  {a: !!str b}"`, and inside a key after an empty value with a tag, as in
   `"k: {a: !!str , [!!str b]: 1}"`. A key can also have a line break between its anchor and its
   tag after such a value. These forms raised `Exyaml.ParseError` for multiple tags. For some
-  invalid input with tags, the error now names another mistake or position.
+  invalid input with tags, the error now names another mistake or position. An invalid empty
+  entry is ignored in some of these forms, such as `"!!seq\n[!!str a,\n, b]"`, as it already was
+  in `"!!seq\n[a,, b]"`.
   A large collection loads much faster if it starts on the same line as its tag, as in
   `k: !!map {a: !!str b}`.
   ([#116](https://github.com/khattori/exyaml/issues/116))

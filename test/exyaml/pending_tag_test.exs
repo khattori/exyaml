@@ -107,6 +107,22 @@ defmodule Exyaml.PendingTagTest do
     end
   end
 
+  test "empty entries after a tag on the same line are still an error" do
+    for {yaml, position} <- [
+          {"k: !!seq\n  [!!str a,, b]", "line 2, col 12"},
+          {"k: !!seq\n  [!!str a, 1, , c]", "line 2, col 16"},
+          {"k: !!seq\n  [a, , !!str b]", "line 2, col 7"},
+          {"k: !!seq\n  [, !!str a]", "line 2, col 4"},
+          {"k: {a: !!str , [!!str b, , c]: 1}", "line 1, col 26"}
+        ],
+        yaml <- [yaml, yaml <> "\n"] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Empty flow collection entry not allowed: #{position}"}
+    end
+  end
+
   test "errors after the tags show their position" do
     for {yaml, message} <- [
           {"k: !!map\n  {a: !!str b", "Unfinished flow collection: line 2, col 14"},

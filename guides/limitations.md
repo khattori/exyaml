@@ -24,7 +24,7 @@ of the line with the alias. Beyond that, `Exyaml.ParseError` is raised with the 
 Each collection, key and scalar is a value. Every 64 characters of a string, and every 64
 bytes of a binary or an integer, count as another value. The limit cannot be changed.
 
-### Some keys that start with `? ` cannot be loaded
+### Some keys that start with a question mark cannot be loaded
 
 Exyaml does not write these forms, except that version 0.4.0 or earlier wrote a set inside
 a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
