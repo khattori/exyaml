@@ -112,6 +112,15 @@ defmodule Exyaml.Loader do
   # 「-l: 1」のように、「-」で始まるが、リストの要素ではない行
   @re_dash_text ~r/^( *+)-[^\s]/
 
+  # 行の始めか空白の後にあり、直後に括弧か「,」がある「:」（replace_colons/2）
+  @re_colon_text ~r/(?:^(?:\xEF\xBB\xBF)?+|(?<=[ \t]))\K:(?=[\[\]{},])/
+
+  # そのうち、フロー形式のキーの直後にあるもの。間に、値のタグやアンカーがあることもある
+  @re_flow_key_text ~r/[\]}][ \t]*+:[ \t]++(?:[&!]\S*+[ \t]++)*+\K:(?=[\[\]{},])/
+
+  # 引用符のない文字列が、その行でキーになるもの。「 #」より前に、後に空白のある「:」がある
+  @re_plain_key ~r/^(?:(?!:(?:\s|$)|\s#).)*+:(?:\s|$)/s
+
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
@@ -224,6 +233,7 @@ defmodule Exyaml.Loader do
       prev: nil,
       last: nil,
       tab: nil,
+      colons: %{},
       directives: nil
     }
 
@@ -276,6 +286,7 @@ defmodule Exyaml.Loader do
   # lastは、アンカーを除く直前のトークンが、エイリアスなら{:alias, 名前}、ほかの値の終わりなら
   # :value（check_adjacent_value/2）
   # tabは、空白に置き換えたタブの後の、値の位置とタブの列（replace_separator/3）
+  # colonsは、「:」を別の文字に置き換えた、文字列の始まりの位置（replace_colons/2）
   # directivesは、ディレクティブがあれば、その内容（add_directive/2）
   # prevは、アンカーを除く直前のトークンが次のどれかなら、その種類と位置
   #
@@ -293,6 +304,9 @@ defmodule Exyaml.Loader do
 
       {:tab, line, col, tab_col} ->
         number_anchors(fun, %{state | tab: {line, col, tab_col}})
+
+      {:colon, position} ->
+        number_anchors(fun, %{state | colons: Map.put(state.colons, position, true)})
 
       {:yamerl_anchor, line, col, name} ->
         names = Map.update(state.names, name, 1, &(&1 + 1))
@@ -353,6 +367,7 @@ defmodule Exyaml.Loader do
 
       token when is_tuple(token) ->
         # フロー形式のコレクションの中には「...」を書けないので、要素として読む
+        token = restore_colon(token, state.colons)
         if state.flow_depth == 0, do: check_misplaced_directive(token)
         check_tab_indent(token, state.tab)
         check_nested_key(token, state.prev)
@@ -376,6 +391,15 @@ defmodule Exyaml.Loader do
         fun.(request)
     end
   end
+
+  # replace_colons/2で置き換えた「:」を元に戻す
+  defp restore_colon({:yamerl_scalar, line, col, tag, :flow, :plain, [_x | text]} = token, colons) do
+    if is_map_key(colons, {line, col}),
+      do: {:yamerl_scalar, line, col, tag, :flow, :plain, [?: | text]},
+      else: token
+  end
+
+  defp restore_colon(token, _colons), do: token
 
   #
   # 前に「...」がないディレクティブをエラーにする
@@ -639,6 +663,7 @@ defmodule Exyaml.Loader do
       Regex.match?(@re_document_sep, data) ->
         # ディレクティブは、次の「---」のドキュメントだけに効く
         {doc, parser} = parser_restart(parser, "", line, true)
+        {parser, data, _done?} = replace_colons(parser, data)
         {parser, data} = requeue_flow_tags(parser, data)
         feed_line(parser, data, doc)
 
@@ -646,6 +671,12 @@ defmodule Exyaml.Loader do
         parser_restart(parser, data, line + 1, false)
 
       true ->
+        # 時間がかからないように、ありうる行だけを調べる
+        colon? = String.contains?(data, [":[", ":]", ":{", ":}", ":,"])
+
+        {parser, data, done?} =
+          if colon?, do: replace_colons(parser, data), else: {parser, data, true}
+
         key = required_key(parser, data)
 
         {parser, data} =
@@ -654,6 +685,10 @@ defmodule Exyaml.Loader do
           |> close_pending_keys(data)
           |> end_implicit_key(data)
           |> requeue_tag(data)
+
+        # 行の前半で例外になるために、置き換えられなかったもの
+        {parser, data, _done?} =
+          if done?, do: {parser, data, true}, else: replace_colons(parser, data)
 
         {parser, data} = requeue_flow_tags(parser, data)
 
@@ -784,6 +819,104 @@ defmodule Exyaml.Loader do
       _ -> data
     end
   end
+
+  #
+  # 「:[a]」のように、「:」の直後に括弧か「,」がある引用符のない文字列の、始まりの「:」を、別の文字に
+  # 置き換える。パーサーと、行の入力と、行の最後まで調べたかどうかを返す
+  #
+  # yamerl 0.10.0は、フロー形式の中でなくても、このような「:」をマップの値の印とみなす
+  # 置き換えた位置をパーサーに記録し、値を作る前に元に戻す（restore_colon/2）
+  #
+  defp replace_colons(parser, data) do
+    case colon_spots(@re_colon_text, data) do
+      [] ->
+        {parser, data, true}
+
+      spots ->
+        token_fun = yamerl_parser(parser, :token_fun)
+        # 値を作らずに、行を試しに読ませる
+        trial = yamerl_parser(parser, token_fun: &ignore_token(token_fun, &1))
+
+        replace_colons(spots, {trial, 0, parser, data}, false)
+    end
+  end
+
+  defp colon_spots(regex, data),
+    do: for([{pos, 1}] <- Regex.scan(regex, data, return: :index), do: pos)
+
+  # startは、試しに読ませた長さ。in_flow?は、フロー形式の中の位置を絞り込んだかどうか
+  defp replace_colons([], {_trial, _start, parser, data}, _in_flow?), do: {parser, data, true}
+
+  defp replace_colons([pos | spots], {trial, start, parser, data}, in_flow?) do
+    {:continue, trial} = next_chunk(trial, binary_part(data, start, pos - start), false)
+    rest = binary_slice(data, (pos + 1)..-1//1)
+
+    case colon_position(trial, rest) do
+      # 後に文字列があるのは、「[a, :[b]]: :[c]」のように、フロー形式のキーの直後だけ
+      # 1度絞り込めば、その後は変わらない
+      :flow when not in_flow? ->
+        spots = for spot <- colon_spots(@re_flow_key_text, data), spot > pos, do: spot
+        replace_colons(spots, {trial, pos, parser, data}, true)
+
+      result when result in [:flow, nil] ->
+        replace_colons(spots, {trial, pos, parser, data}, in_flow?)
+
+      position ->
+        token_fun = yamerl_parser(parser, :token_fun).({:colon, position})
+        data = binary_part(data, 0, pos) <> "x" <> rest
+        acc = {trial, pos, yamerl_parser(parser, token_fun: token_fun), data}
+        replace_colons(spots, acc, in_flow?)
+    end
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> {parser, data, false}
+  catch
+    {:yamerl_exception, _errors} -> {parser, data, false}
+  end
+
+  #
+  # 次の「:」が、ブロック形式の中の、引用符のない文字列の始まりなら、その位置
+  # フロー形式の中なら、:flow
+  #
+  # 「"a" :[b]」のように、同じ行の値の後にある「:」は、今までどおり、マップの値の印として読む
+  # 「? a」の次の行の「:[b]」も同じ。キーが必要な位置なので、文字列ならエラーになる
+  #
+  defp colon_position(parser, rest) do
+    # yamerlは末尾の数文字を処理せずに待つことがあるため、文字を補って処理させる
+    filler = "xxxx"
+    {:continue, fed} = next_chunk(parser, filler, false)
+    [line: line, column: end_col] = get_parser_pos(fed)
+    col = end_col - byte_size(filler)
+
+    text? =
+      Enum.any?(
+        parser_env(fed),
+        &match?({:flow_scalar_ctx, :plain, ^line, ^col, _, _, _, _, _, _}, &1)
+      )
+
+    with bcoll() <- get_parser_collection(fed),
+         true <- text?,
+         false <- value_before?(fed, line),
+         true <- not key_required?(fed) or Regex.match?(@re_plain_key, rest) do
+      {line, col}
+    else
+      fcoll() -> :flow
+      _ -> nil
+    end
+  end
+
+  # 同じ行に、キーになれる値があるかどうか
+  defp value_before?(yamerl_parser(last_token_endline: line) = parser, line) do
+    case newest_token(parser) do
+      # 「|」や「>」の文字列と、その後で終わるコレクションは、次の行で終わるとみなされる
+      {:yamerl_scalar, _line, _col, _tag, :block, _style, _text} -> false
+      {:yamerl_collection_end, _line, _col, :block, _kind} -> false
+      {:yamerl_alias, _line, _col, _name} -> true
+      token -> value_end?(token)
+    end
+  end
+
+  defp value_before?(_parser, _line), do: false
 
   #
   # 「-」「?」「:」の後や、行の始めにあるタブを、空白に置き換える。パーサーと、行の入力を返す
