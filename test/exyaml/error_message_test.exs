@@ -36,6 +36,14 @@ defmodule Exyaml.ErrorMessageTest do
     end
   end
 
+  test "a list or a mapping with !!null is an error with and without a final line break" do
+    for yaml <- ["a: !!null\n  -", "a: !!null\n  ?"], ending <- ["", "\n"] do
+      assert {yaml, message(yaml <> ending)} == {yaml, "Invalid null: line 2, col 3"}
+    end
+
+    assert Exyaml.loads("- !!null\n-") == [nil, nil]
+  end
+
   test "valid booleans and nulls are loaded" do
     assert Exyaml.loads("[!!bool true, !!bool FALSE, !!null ~, !!null , !!null x]") ==
              [true, false, nil, nil, nil]

@@ -45,17 +45,19 @@ a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
   `Exyaml.ParseError`, and so does a `!!map` whose first key starts with `? `. Write them in
   flow style, such as `? !!set {a}`.
 
-### Block mappings cannot start with a key that is only `:`
+### Some block mappings cannot start with an empty key
 
-A block mapping whose first key is empty, such as `": a"`, raises `Exyaml.ParseError`,
-although it is valid YAML. Write the key as `null`:
+A block mapping whose first key is empty raises `Exyaml.ParseError`, although it is valid YAML,
+if it is the whole document, such as `": a"`, or an item of a list, such as `"- : a"`. Write the
+key as `null`:
 
 ```elixir
 iex> Exyaml.loads("null: a\nb: 1\n")
 %{nil => "a", "b" => 1}
 ```
 
-Later keys can be empty, as in `"b: 1\n: a"`.
+Later keys can be empty, as in `"b: 1\n: a"`, and so can the first key of a mapping that is the
+value of another key, as in `"k:\n  : a"`.
 
 ### Some flow collections with an empty value cannot be loaded
 
