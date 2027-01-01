@@ -127,6 +127,13 @@ defmodule Exyaml.Loader do
 
   @version_message "Unsupported YAML version"
 
+  # yamerl 0.10.0が、不正な値でエラーを返さずに例外になることがあるタグと、そのエラーメッセージ
+  @invalid_values %{
+    ~c"tag:yaml.org,2002:bool" => "Invalid boolean",
+    ~c"tag:yaml.org,2002:null" => "Invalid null",
+    ~c"tag:yaml.org,2002:float" => "Invalid float"
+  }
+
   # 「:」で始まる行
   @re_value_line ~r/^ *+:(?:\s|$)/
 
@@ -360,6 +367,30 @@ defmodule Exyaml.Loader do
       {:ok, fun} -> {:ok, number_anchors(fun, state)}
       :ok -> :ok
     end
+  rescue
+    error in [ArgumentError, FunctionClauseError] ->
+      case token_error(token) do
+        {message, line, col} -> throw_yamerl_error(message, line, col, :crash)
+        nil -> reraise error, __STACKTRACE__
+      end
+  end
+
+  # yamerlにトークンを渡すと例外になった場合の、エラーメッセージと位置。分からなければnil
+
+  defp token_error({:yamerl_scalar, line, col, tag, _, _, _}),
+    do: value_error(tag, line, col)
+
+  defp token_error({:yamerl_collection_start, line, col, tag, _, _}),
+    do: value_error(tag, line, col)
+
+  # 別の値のすぐ後にある、アンカーのないエイリアス
+  defp token_error({:yamerl_alias, line, col, name}) when is_list(name),
+    do: {"No anchor corresponds to alias \"#{name}\"", line, col}
+
+  defp token_error(_token), do: nil
+
+  defp value_error({:yamerl_tag, _line, _col, uri}, line, col) do
+    with %{^uri => message} <- @invalid_values, do: {message, line, col}, else: (_ -> nil)
   end
 
   # yamerl 0.10.0は、名前に番号が付いているか、Latin-1にない文字があると、エラーメッセージを作れない
@@ -1240,6 +1271,7 @@ defmodule Exyaml.Loader do
     _error in [ArgumentError, FunctionClauseError] -> :crash
     _error -> :error
   catch
+    {:yamerl_exception, [{_, _, _, _, _, :crash, _, _}]} -> :crash
     {:yamerl_exception, _errors} -> :error
   end
 
@@ -1509,11 +1541,11 @@ defmodule Exyaml.Loader do
         {:yaml_directive_ctx, line, col, major, minor}
         when (is_integer(major) and major >= @header_number_limit) or
                (is_integer(minor) and minor >= @header_number_limit) ->
-          throw_yamerl_error(@version_message, line, col)
+          throw_yamerl_error(@version_message, line, col, :header_number)
 
         {:block_scalar_hd_ctx, _style, line, col, _chomp, {:tmp, indent}, _in_comment}
         when indent >= @header_number_limit ->
-          throw_yamerl_error("Invalid block scalar indentation", line, col)
+          throw_yamerl_error("Invalid block scalar indentation", line, col, :header_number)
 
         _ ->
           :ok
@@ -1522,8 +1554,9 @@ defmodule Exyaml.Loader do
   end
 
   # yamerlのエラーと同じように扱われる。先に見つかる誤りがあれば、それを示す
-  defp throw_yamerl_error(message, line, col) do
-    error = {:yamerl_parsing_error, :error, message, line, col, :header_number, :undefined, []}
+  # nameは、yamerlの例外をエラーに変えたものなら:crash（try_line/2）
+  defp throw_yamerl_error(message, line, col, name) do
+    error = {:yamerl_parsing_error, :error, message, line, col, name, :undefined, []}
     throw({:yamerl_exception, [error]})
   end
 
@@ -1549,14 +1582,10 @@ defmodule Exyaml.Loader do
       end
     rescue
       FunctionClauseError ->
+        stacktrace = __STACKTRACE__
         # 先に複数行のキーがあれば、それを示す。ほかのエラーでも同じ
         check_multi_line_keys(parser, data)
-        #
-        # 入力に不正な文字が含まれていた場合、
-        # next_chunk()呼び出し内部で FunctionClauseError が発生する
-        #
-        [line: line, column: _col] = get_parser_pos(parser)
-        raise Exyaml.ParseError, message: "Invalid character found", line: line
+        raise_crash_error(stacktrace, parser, data, is_nil(doc))
 
       ArgumentError ->
         check_multi_line_keys(parser, data)
@@ -1666,6 +1695,79 @@ defmodule Exyaml.Loader do
       if match?(impl_key(line: ^line, col: ^col), key), do: coll
     end)
   end
+
+  #
+  # yamerlの中で FunctionClauseError になった原因を、例外が起きた関数から調べて、エラーにする
+  #
+  # 引数は、残りの文字、行、列の順に始まる
+  #
+  # マップの最初のキーが空で、「:」だけが書かれている場合。正しい入力のことも、不正なこともある
+  defp raise_crash_error(
+         [{:yamerl_parser, :parse_mapping_value, [_chars, line, col | _], _} | _],
+         _parser,
+         _data,
+         _last?
+       ),
+       do:
+         raise(Exyaml.ParseError,
+           message: ~s(Unexpected or unsupported ":" without a key),
+           line: line,
+           col: col
+         )
+
+  # 不正な文字が含まれていた場合
+  defp raise_crash_error(
+         [{:yamerl_parser, _name, [[_ | _], line, col | _], _} | _],
+         _parser,
+         _data,
+         _last?
+       ),
+       do: raise(Exyaml.ParseError, message: "Invalid character found", line: line, col: col)
+
+  # 「%TAG !e!」の後に、定義の中身も空白もない場合。ほかの%TAGの誤りと同じエラーにする
+  defp raise_crash_error(
+         [{:lists, :reverse, _, _}, {:yamerl_parser, name, _, _} | _],
+         parser,
+         data,
+         _last?
+       )
+       when name in [:parse_tag_directive_prefix, :queue_tag_directive] do
+    [line: line, column: _col] = parser |> feed_until_crash(data) |> get_parser_pos()
+
+    raise Exyaml.ParseError,
+      message: "Invalid tag prefix in TAG directive",
+      line: line,
+      col: 1
+  end
+
+  # トークンから値を作る処理で例外になった場合。閉じていない「{」や「[」など、構文の誤りがあると、
+  # その影響で、先に例外になることがある。値を作らずに、もう一度読ませて、元の誤りを示す
+  defp raise_crash_error(_stacktrace, parser, data, last?) do
+    token_fun = yamerl_parser(parser, :token_fun)
+    new_parser = yamerl_parser(parser, token_fun: &ignore_token(token_fun, &1))
+    # 末尾の数文字が処理されずに残らないようにする
+    data = if last?, do: data, else: data <> @flush
+
+    try do
+      next_chunk(new_parser, data, last?)
+    rescue
+      FunctionClauseError ->
+        # 上の、原因の分かる場合だけ。同じ処理を繰り返さないようにする
+        with [{:yamerl_parser, _, [[_ | _] | _], _} | _] = stacktrace <- __STACKTRACE__,
+             do: raise_crash_error(stacktrace, parser, data, last?)
+
+      _error ->
+        nil
+    catch
+      {:yamerl_exception, errors} -> errors |> first_error() |> raise_parse_error()
+    end
+
+    [line: line, column: _col] = get_parser_pos(parser)
+    raise Exyaml.ParseError, message: "Invalid character found", line: line
+  end
+
+  defp ignore_token(_token_fun, token) when is_tuple(token), do: :ok
+  defp ignore_token(token_fun, request), do: token_fun.(request)
 
   defp raise_escape_error(line, col),
     do: raise(Exyaml.ParseError, message: "Invalid escaped character", line: line, col: col)

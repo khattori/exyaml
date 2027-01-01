@@ -175,7 +175,7 @@ defmodule Exyaml do
       ** (Exyaml.DocumentError) found multiple document
 
       iex> Exyaml.loads("invalid \f")
-      ** (Exyaml.ParseError) Invalid character found: line 1
+      ** (Exyaml.ParseError) Invalid character found: line 1, col 9
 
   """
   @spec loads(String.t()) :: value()

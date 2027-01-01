@@ -318,7 +318,7 @@ defmodule Exyaml.CollectionTest do
             {"k:\n  - &x\nl: 1\nm: ]\n", ~r/closing character.*: line 4, col 4$/},
             {"k:\n  - &x\nl\n", ~r/^Expected .*: line 3, col 1$/},
             {"k:\n  - !!int\nl: 1\n", ~r/^Invalid integer: line 2, col 5$/},
-            {"[a]*x\na: &x\n", ~r/^Invalid character found: line 1$/},
+            {"[a]*x\na: &x\n", ~r/^No anchor corresponds to alias "x": line 1, col 4$/},
             {"? &x\n[a]\nb: 1\n", ~r/^Expected .*: line 2, col 1$/}
           ] do
         assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
@@ -487,7 +487,7 @@ defmodule Exyaml.CollectionTest do
             {"? a\nb: ]\n", ~r/closing character.*: line 2, col 4$/},
             {"? a\nb\n", ~r/^Expected .*: line 2, col 1$/},
             {"?\nb\nb: 1\n", ~r/line \d/},
-            {"? a\nb: \f\n", ~r/^Invalid character found: line \d$/}
+            {"? a\nb: \f\n", ~r/^Invalid character found: line 2, col 4$/}
           ] do
         assert_raise Exyaml.ParseError, message, fn -> Exyaml.loads(yaml) end
       end

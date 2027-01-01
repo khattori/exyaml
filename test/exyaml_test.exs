@@ -474,7 +474,7 @@ bar:
     for {reason, cases} <- [
           "after other documents": [
             {"---\na: 1\n---\nb: 1\n- x\n", "line 5, col 1"},
-            {"---\na: 1\n---\nb: 1\n---\nc: \f\n", "line 6"},
+            {"---\na: 1\n---\nb: 1\n---\nc: \f\n", "line 6, col 4"},
             {"---\na: 1\n---\n\n---\n]", "line 6, col 1"},
             # the separator line itself
             {"a: 1\n--- ]\n", "line 2, col 5"}

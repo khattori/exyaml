@@ -3,6 +3,20 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Fixed
+
+- Errors that were shown as `Invalid character found` without an invalid character now have a
+  message that names the cause, and the position. For example, `"a: !!bool x"` raises
+  `Invalid boolean: line 1, col 11`, and `"a: {b"` raises
+  `Unfinished flow collection: line 1, col 6`. The message also changes for invalid `!!null`
+  values, some invalid `!!float` values, a `%TAG` line without a prefix, an unknown alias directly
+  after another value, and a `:` without a key, such as `": a"`, which is valid YAML but still not
+  supported in this form. ([#50](https://github.com/khattori/exyaml/issues/50))
+- `Invalid character found` shows the column, and no longer the line before the invalid character
+  in some cases. ([#50](https://github.com/khattori/exyaml/issues/50))
+
 ## 0.8.0 (2027-01-01)
 
 ### Incompatible changes
