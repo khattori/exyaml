@@ -70,8 +70,7 @@ such as `{a: null}`, or write the collection directly after the key, such as `k:
 ### Some text that needs quotes is loaded without them
 
 In YAML, text that starts with `%`, `@` or `` ` `` needs quotes. Exyaml also loads it without
-quotes, except at the start of the input or directly after `...`, where a line that starts with
-`%` is a directive:
+quotes:
 
 ```elixir
 iex> Exyaml.loads("format: %d items\nuser: @me")
@@ -81,9 +80,14 @@ iex> Exyaml.loads("format: %d items\nuser: @me")
 Version 0.2.1 or earlier wrote such text without quotes. Other YAML tools may reject it, so add
 quotes, or load the file and dump it again.
 
-A line that starts with `%TAG ` or `%YAML ` after the content of a document is likely a directive
-that needs a `...` line before it, and raises `Exyaml.ParseError`, unless it continues text that
-started on a line before.
+There are two exceptions for lines that start with `%`:
+
+- Before the first content of the input, or before the first content after `...`, such a line is
+  always a directive, even after comments and blank lines. If nothing else follows, there is no
+  error, and the line is lost: `Exyaml.loads("%d: 1")` returns `nil`.
+- After `---` or the content of a document, a line that starts with `%TAG ` or `%YAML ` is likely
+  a directive that needs a `...` line before it, and raises `Exyaml.ParseError`. It is still
+  loaded as text if it continues text from the line before, or inside `[...]` or `{...}`.
 
 ### Large flow collections are slow to load
 

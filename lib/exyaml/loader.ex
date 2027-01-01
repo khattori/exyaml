@@ -126,6 +126,7 @@ defmodule Exyaml.Loader do
   @header_number_limit 10 ** 100
 
   @version_message "Unsupported YAML version"
+  @directive_message ~s(Missing "..." before a directive)
 
   # yamerl 0.10.0が、不正な値でエラーを返さずに例外になることがあるタグ。例外が起きるモジュールと、
   # 表示するエラーメッセージ
@@ -332,7 +333,8 @@ defmodule Exyaml.Loader do
           col: col
 
       token when is_tuple(token) ->
-        check_misplaced_directive(token)
+        # フロー形式のコレクションの中には「...」を書けないので、要素として読む
+        if state.flow_depth == 0, do: check_misplaced_directive(token)
         check_tab_indent(token, state.tab)
         check_nested_key(token, state.prev)
         check_adjacent_value(token, state.last)
@@ -367,7 +369,7 @@ defmodule Exyaml.Loader do
   #
   defp check_misplaced_directive({:yamerl_scalar, line, 1, _tag, _style, :plain, [?% | name]}) do
     with [char | _rest] when char in ~c" \t" <- directive_rest(name),
-         do: throw_yamerl_error(~s(Missing "..." before a directive), line, 1, :directive)
+         do: throw_yamerl_error(@directive_message, line, 1, :directive)
   end
 
   defp check_misplaced_directive(_token), do: :ok
@@ -375,6 +377,35 @@ defmodule Exyaml.Loader do
   defp directive_rest(~c"TAG" ++ rest), do: rest
   defp directive_rest(~c"YAML" ++ rest), do: rest
   defp directive_rest(_name), do: nil
+
+  #
+  # ディレクティブに見える行の番号を、yamerlが使わない設定として、パーサーに残す
+  #
+  # 「a: 1」の次の行の「%YAML 1.2」などは、文字列として渡される前に、yamerlがエラーにする
+  # そのエラーには行の内容がなく、次の行を読むまで見つからないこともある（explain_directive/2）
+  #
+  defp save_directive_line(parser, <<"%TAG", char, _rest::binary>>, line) when char in ~c" \t",
+    do: save_option(parser, :directive_line, line)
+
+  defp save_directive_line(parser, <<"%YAML", char, _rest::binary>>, line) when char in ~c" \t",
+    do: save_option(parser, :directive_line, line)
+
+  defp save_directive_line(parser, _data, _line), do: parser
+
+  # 前に「...」がないディレクティブが原因のエラーなら、そのことを示すエラーにする
+  defp explain_directive({_, _, _, _, _, name, _, extra} = error, parser)
+       when name in [:expected_sequence_entry_or_mapping_key_not_found, :unexpected_token] do
+    {line, col} = error_position(error)
+
+    if {line, col} == {saved_option(parser, :directive_line), 1} and
+         not in_flow_collection?(parser),
+       do:
+         {:yamerl_parsing_error, :error, @directive_message, line, col, :directive, :undefined,
+          extra},
+       else: error
+  end
+
+  defp explain_directive(error, _parser), do: error
 
   # タブの後が、「- 」や「? 」か、「'a': 1」のようなキーなら、タブで字下げしたコレクションになる
   defp check_tab_indent(
@@ -573,7 +604,7 @@ defmodule Exyaml.Loader do
 
   defp do_stream(data, parser, line) do
     data = to_string(data)
-    parser = add_copies(parser, byte_size(data))
+    parser = parser |> add_copies(byte_size(data)) |> save_directive_line(data, line)
     data = replace_tabs(parser, data, line)
     {parser, data} = replace_separator(parser, data, line)
     data = rename_directive(parser, data)
@@ -1577,7 +1608,7 @@ defmodule Exyaml.Loader do
       check_header_number(new_parser)
 
       if pending_surrogate?(new_parser),
-        do: {:continue, save_surrogate(new_parser, surrogate_position(parser, data))},
+        do: {:continue, save_option(new_parser, :surrogate, surrogate_position(parser, data))},
         else: {:continue, new_parser}
     end
   catch
@@ -1609,7 +1640,8 @@ defmodule Exyaml.Loader do
   defp surrogate_position(parser, data) do
     data
     |> String.codepoints()
-    |> Enum.reduce_while({parser, saved_surrogate(parser)}, fn char, {parser, position} ->
+    |> Enum.reduce_while({parser, saved_option(parser, :surrogate)}, fn char,
+                                                                        {parser, position} ->
       try do
         {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
 
@@ -1639,15 +1671,13 @@ defmodule Exyaml.Loader do
     end)
   end
 
-  # 次の行でエラーになることもあるので、yamerlが使わない設定として、パーサーに位置を残す
-  defp save_surrogate(parser, position) do
-    options =
-      List.keystore(yamerl_parser(parser, :options), :surrogate, 0, {:surrogate, position})
-
+  # 後の行でエラーになることもあるので、yamerlが使わない設定として、パーサーに位置を残す
+  defp save_option(parser, name, value) do
+    options = List.keystore(yamerl_parser(parser, :options), name, 0, {name, value})
     yamerl_parser(parser, options: options)
   end
 
-  defp saved_surrogate(parser), do: yamerl_parser(parser, :options)[:surrogate]
+  defp saved_option(parser, name), do: yamerl_parser(parser, :options)[name]
 
   # 処理を続けるための無名関数の環境に、途中まで読んだものが入っている
   defp parser_env(parser) do
@@ -1744,7 +1774,7 @@ defmodule Exyaml.Loader do
         check_multi_line_keys(parser, data)
         error = first_error(errors)
         raise_hidden_error(error, parser, data, is_nil(doc))
-        raise_parse_error(error)
+        error |> explain_directive(parser) |> raise_parse_error()
     end
   end
 
