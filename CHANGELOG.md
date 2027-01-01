@@ -28,8 +28,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
   the text. For example, `"a: |\n  x\n y"` raises
   `Invalid block scalar indentation: line 3, col 2` instead of `line 1, col 4`. This applies to
   wrong indentation or an invalid character after `|` or `>`, and to an invalid surrogate pair such
-  as `\uD800` in double quotes, where the position is directly after the escape. Text without a
-  closing quote still shows the position of the opening quote.
+  as `\uD800x` in double quotes. Text without a closing quote still shows the position of the
+  opening quote, and so do the escapes `\uDC00` to `\uDFFF` without a high surrogate before them and
+  escapes of characters that do not exist, such as `\U00110000`.
   ([#51](https://github.com/khattori/exyaml/issues/51))
 
 ## 0.8.0 (2027-01-01)

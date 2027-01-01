@@ -144,12 +144,36 @@ defmodule Exyaml.ErrorMessageTest do
           {"- |2\n x\n", "Invalid block scalar indentation: line 2, col 2"},
           {"a: 1\n---\n? a\nb: &x |\n  x\n y\n",
            "Invalid block scalar indentation: line 6, col 2"},
-          {"a: | x\n", "Invalid character in block scalar header: line 1, col 6"},
-          {"a: \"x\n  \\uD800z\"", "Invalid UTF-16 surrogate pair: line 2, col 9"},
-          {"a: \"x\n  \\uD83D\\u0041\"", "Invalid UTF-16 surrogate pair: line 2, col 15"}
+          {"a: | x\n", "Invalid character in block scalar header: line 1, col 6"}
         ] do
       assert {yaml, message(yaml)} == {yaml, message}
     end
+  end
+
+  test "invalid surrogates are shown at the start of their escape" do
+    for {yaml, position} <- [
+          {~S("\uD800"), "line 1, col 2"},
+          {~S(a: "日 \uD800z"), "line 1, col 7"},
+          {~S(a: "\U0000D800z"), "line 1, col 5"},
+          {"a: \"x\n  \\uD800z\"", "line 2, col 3"},
+          {"a: \"x\r\n  \\uD83D\\u0041\"", "line 2, col 3"},
+          # 正しい組の後
+          {~S(a: "\uD83D\uDE00 \uD83Dx"), "line 1, col 18"},
+          {~S(a: "\uD83D\uDE00\uD83Dx"), "line 1, col 17"},
+          # 別のエスケープが続く場合
+          {~S(a: "\uD800\n\n\n\tx"), "line 1, col 5"},
+          {~S(a: "\uD83D\uD83D"), "line 1, col 5"},
+          {"a: \"\\uD800\\\n  x\"", "line 1, col 5"},
+          {"a: \"x\n  \\uD800\\\n  \\\n  x\"", "line 2, col 3"},
+          {"a: 1\n---\n- \"\\uD83D\\uDE00\\uD800\\\n\n  x\"", "line 3, col 16"}
+        ] do
+      assert {yaml, message(yaml)} == {yaml, "Invalid UTF-16 surrogate pair: #{position}"}
+    end
+  end
+
+  test "valid surrogates are loaded" do
+    assert Exyaml.loads(~S("\uD83D\uDE00\uD83D\uDE01")) == "😀😁"
+    assert Exyaml.loads("a: \"x\n  \\uD83D\\uDE00\"\nb: 1") == %{"a" => "x 😀", "b" => 1}
   end
 
   test "text without a closing quote is shown where it starts" do

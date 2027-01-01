@@ -136,11 +136,8 @@ defmodule Exyaml.Loader do
   }
 
   # 文字列の中で見つかるyamerlのエラーのうち、誤りのある場所が分かるもの（error_position/1）
-  @errors_in_text [
-    :invalid_block_scalar_header,
-    :invalid_block_scalar_indentation,
-    :invalid_surrogate_pair
-  ]
+  # サロゲートの誤りは、move_surrogate_error/3で位置を直す
+  @errors_in_text [:invalid_block_scalar_header, :invalid_block_scalar_indentation]
 
   # 「:」で始まる行
   @re_value_line ~r/^ *+:(?:\s|$)/
@@ -1555,29 +1552,103 @@ defmodule Exyaml.Loader do
   end
 
   defp feed_chunk(parser, data, last?) do
-    result = :yamerl_constr.next_chunk(parser, data, last?)
-    with {:continue, parser} <- result, do: check_header_number(parser)
-    result
+    with {:continue, new_parser} <- :yamerl_constr.next_chunk(parser, data, last?) do
+      check_header_number(new_parser)
+
+      if pending_surrogate?(new_parser),
+        do: {:continue, save_surrogate(new_parser, surrogate_position(parser, data))},
+        else: {:continue, new_parser}
+    end
+  catch
+    {:yamerl_exception, errors} ->
+      throw({:yamerl_exception, Enum.map(errors, &move_surrogate_error(&1, parser, data))})
   end
 
-  # 途中まで読んだ数は、処理を続けるための無名関数の環境に入っている
-  defp check_header_number(parser) do
-    with state when is_function(state) <- yamerl_parser(parser, :stream_state),
-         {:env, env} <- Function.info(state, :env) do
-      Enum.each(env, fn
-        {:yaml_directive_ctx, line, col, major, minor}
-        when (is_integer(major) and major >= @header_number_limit) or
-               (is_integer(minor) and minor >= @header_number_limit) ->
-          throw_yamerl_error(@version_message, line, col, :header_number)
-
-        {:block_scalar_hd_ctx, _style, line, col, _chomp, {:tmp, indent}, _in_comment}
-        when indent >= @header_number_limit ->
-          throw_yamerl_error("Invalid block scalar indentation", line, col, :header_number)
-
-        _ ->
-          :ok
-      end)
+  #
+  # 下位サロゲートがないエラーの位置を、上位サロゲートのエスケープの始まりにする
+  #
+  # yamerl 0.10.0は、続くエスケープをすべて読んでから気付くため、その後の位置を示す。行が違うこともある
+  #
+  defp move_surrogate_error(error, parser, data) do
+    with {_, _, message, _line, _col, :invalid_surrogate_pair = name, _token, extra} <- error,
+         {line, col} <- surrogate_position(parser, data) do
+      {:yamerl_parsing_error, :error, message, line, col, name, :undefined, extra}
+    else
+      _ -> error
     end
+  end
+
+  #
+  # dataを1文字ずつ与えて、下位サロゲートがまだない上位サロゲートの、エスケープの始まりの位置を調べる
+  #
+  # 直前のパーサーは、「\」の次の文字の位置で待っている
+  #
+  defp surrogate_position(parser, data) do
+    data
+    |> String.codepoints()
+    |> Enum.reduce_while({parser, saved_surrogate(parser)}, fn char, {parser, position} ->
+      try do
+        {:continue, new_parser} = :yamerl_constr.next_chunk(parser, char, false)
+
+        if pending_surrogate?(new_parser) and not pending_surrogate?(parser) do
+          [line: line, column: col] = get_parser_pos(parser)
+          {:cont, {new_parser, {line, col - 1}}}
+        else
+          {:cont, {new_parser, position}}
+        end
+      rescue
+        _error -> {:halt, {parser, position}}
+      catch
+        {:yamerl_exception, _errors} -> {:halt, {parser, position}}
+      end
+    end)
+    |> elem(1)
+  end
+
+  # 下位サロゲートがまだない上位サロゲートがあるかどうか
+  defp pending_surrogate?(parser) do
+    Enum.any?(parser_env(parser), fn
+      {:flow_scalar_ctx, _style, _line, _col, _endline, _endcol, surrogate, _, _, _} ->
+        surrogate != :undefined
+
+      _ ->
+        false
+    end)
+  end
+
+  # 次の行でエラーになることもあるので、yamerlが使わない設定として、パーサーに位置を残す
+  defp save_surrogate(parser, position) do
+    options =
+      List.keystore(yamerl_parser(parser, :options), :surrogate, 0, {:surrogate, position})
+
+    yamerl_parser(parser, options: options)
+  end
+
+  defp saved_surrogate(parser), do: yamerl_parser(parser, :options)[:surrogate]
+
+  # 処理を続けるための無名関数の環境に、途中まで読んだものが入っている
+  defp parser_env(parser) do
+    with state when is_function(state) <- yamerl_parser(parser, :stream_state),
+         {:env, env} <- Function.info(state, :env),
+         do: env,
+         else: (_ -> [])
+  end
+
+  # 途中まで読んだ数を調べる
+  defp check_header_number(parser) do
+    Enum.each(parser_env(parser), fn
+      {:yaml_directive_ctx, line, col, major, minor}
+      when (is_integer(major) and major >= @header_number_limit) or
+             (is_integer(minor) and minor >= @header_number_limit) ->
+        throw_yamerl_error(@version_message, line, col, :header_number)
+
+      {:block_scalar_hd_ctx, _style, line, col, _chomp, {:tmp, indent}, _in_comment}
+      when indent >= @header_number_limit ->
+        throw_yamerl_error("Invalid block scalar indentation", line, col, :header_number)
+
+      _ ->
+        :ok
+    end)
   end
 
   # yamerlのエラーと同じように扱われる。先に見つかる誤りがあれば、それを示す
