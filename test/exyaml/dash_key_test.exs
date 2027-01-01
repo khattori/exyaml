@@ -81,6 +81,8 @@ defmodule Exyaml.DashKeyTest do
           {"k:\n- a\n-l\n",
            "Expected sequence entry or mapping implicit key not found: line 3, col 1"},
           {"?\n- a\n-l: *y\n", ~s(No anchor corresponds to alias "y": line 3, col 5)},
+          {"k:\n- !!int\n-l: 1\n", "Invalid integer: line 2, col 3"},
+          {"k:\n- !!int\n-l\n", "Invalid integer: line 2, col 3"},
           {"k:\n- {a, \"b\"\n-l}\n",
            ~s(Unexpected "yamerl_scalar" token following a "yamerl_scalar" token: line 3, col 1)},
           {"k:\n- [a, &y\n-l: 1]\n", ~s(Key without "? " spans several lines: line 2, col 7)},

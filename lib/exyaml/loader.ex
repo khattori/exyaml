@@ -1520,7 +1520,8 @@ defmodule Exyaml.Loader do
     # 本来の処理の結果に任せる
     _error -> parser
   catch
-    {:yamerl_exception, _errors} -> parser
+    # 「- !!int」のように、リストの最後の空の値が不正な場合など。次の行ではなく、それを示す
+    {:yamerl_exception, errors} -> errors |> first_error() |> raise_parse_error()
   end
 
   # 字下げがindentの、終わっていないリストがあるかどうか
