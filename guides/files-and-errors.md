@@ -37,8 +37,9 @@ File.open!("log.yml", [:append, :utf8], fn device ->
 end)
 ```
 
-Without `:utf8`, characters outside ASCII are garbled when loading, without an error.
-When dumping, they are garbled or raise an error.
+Without `:utf8`, characters outside ASCII are garbled when loading, usually without an
+error, and a byte order mark is not skipped. When dumping, such characters are garbled or
+raise an error.
 
 ## Multiple documents
 

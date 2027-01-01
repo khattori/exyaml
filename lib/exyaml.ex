@@ -56,8 +56,10 @@ defmodule Exyaml do
   `File.Error` if it cannot be opened.
 
   When a device is given, a file must have been opened with `:utf8`, for example with
-  `File.open(path, [:read, :utf8])`. Otherwise, characters outside ASCII are garbled
-  without an error.
+  `File.open(path, [:read, :utf8])`. Otherwise, characters outside ASCII are garbled,
+  usually without an error, and a byte order mark is not skipped. The standard input
+  needs a UTF-8 locale, as described in
+  [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
 
   ## Options
 
@@ -111,9 +113,10 @@ defmodule Exyaml do
   The whole input is read before the list is returned, also if only the first documents are
   needed. An empty input returns an empty list.
 
-  Files must be encoded in UTF-8, and files that are given as a device must have been
-  opened with `:utf8`, as described in `load/2`. `File.Error` is raised if a file cannot
-  be opened. The options are the same as for `load/2`.
+  Files must be encoded in UTF-8, files that are given as a device must have been opened
+  with `:utf8`, and the standard input needs a UTF-8 locale, as described in `load/2`.
+  `File.Error` is raised if a file cannot be opened. The options are the same as for
+  `load/2`.
   """
   @spec load_all() :: [value()]
   @spec load_all(IO.device() | String.t()) :: [value()]
@@ -254,7 +257,9 @@ defmodule Exyaml do
 
   When a device is given, a file must have been opened with `:utf8`, for example with
   `File.open(path, [:write, :utf8])`. Otherwise, characters outside ASCII are garbled
-  without an error or raise an `ErlangError`.
+  without an error or raise an `ErlangError`. The standard output needs a UTF-8 locale,
+  as described in
+  [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
   """
   @spec dump(term()) :: :ok
   @spec dump(IO.device() | String.t(), term()) :: :ok
@@ -285,7 +290,9 @@ defmodule Exyaml do
 
   When a device is given, a file must have been opened with `:utf8`, for example with
   `File.open(path, [:write, :utf8])`. Otherwise, characters outside ASCII are garbled
-  without an error or raise an `ErlangError`.
+  without an error or raise an `ErlangError`. The standard output needs a UTF-8 locale,
+  as described in
+  [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
   """
   @spec dump_all(Enumerable.t()) :: :ok
   @spec dump_all(IO.device() | String.t(), Enumerable.t()) :: :ok
