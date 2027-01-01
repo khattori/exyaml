@@ -203,7 +203,7 @@ defmodule Exyaml.Loader do
   #
   @spec load(IO.device(), source(), keys()) :: Exyaml.value()
   def load(device, source, keys) do
-    stream(device, source, keys)
+    load_documents(device, source, keys)
     # 複数ドキュメントかどうかチェックするため最大2つ取り出す
     |> Enum.take(2)
     |> case do
@@ -214,12 +214,12 @@ defmodule Exyaml.Loader do
   end
 
   #
-  # 複数のYAMLドキュメントをロードして、ストリームデータとして返す
+  # 複数のYAMLドキュメントを、入力の最後までロードして、リストで返す
   #
-  @spec load_all(IO.device(), source(), keys()) :: Enumerable.t(Exyaml.value())
-  def load_all(device, source, keys), do: stream(device, source, keys)
+  @spec load_all(IO.device(), source(), keys()) :: [Exyaml.value()]
+  def load_all(device, source, keys), do: load_documents(device, source, keys)
 
-  defp stream(device, source, keys) do
+  defp load_documents(device, source, keys) do
     Stream.resource(
       fn -> stream_start(device, source) end,
       &stream_next/1,

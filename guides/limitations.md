@@ -128,9 +128,8 @@ you load it.
 
 ### Multiple documents are not loaded lazily
 
-`Exyaml.load_all/1` and `Exyaml.loads_all/1` read the whole input before they return.
-They do not work for an input that never ends, and need memory for all documents.
-([#33](https://github.com/khattori/exyaml/issues/33))
+`Exyaml.load_all/1` and `Exyaml.loads_all/1` read the whole input and return a list. They do
+not work for an input that never ends, and need memory for all documents.
 
 ### Devices must be opened with `:utf8`
 

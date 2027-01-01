@@ -39,6 +39,9 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- The documentation and the type specifications of `load_all` and `loads_all` say that they return a
+  list after reading the whole input. The documentation of `loads_all` said that it returns a stream.
+  The functions have not changed. ([#33](https://github.com/khattori/exyaml/issues/33))
 - Text without quotes can start with `:` and a bracket or a comma. `"a: :[b]"` raised
   `Exyaml.ParseError`, and is now loaded as `%{"a" => ":[b]"}`.
   ([#76](https://github.com/khattori/exyaml/issues/76))

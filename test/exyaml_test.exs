@@ -115,6 +115,21 @@ bar:
     end)
   end
 
+  @tag :tmp_dir
+  test "load_all and loads_all return a list after reading the whole input", %{tmp_dir: dir} do
+    path = Path.join(dir, "all.yml")
+
+    for {yaml, documents} <- [{"", []}, {"a", ["a"]}, {"---\na\n---\nb\n", ["a", "b"]}] do
+      File.write!(path, yaml)
+      {:ok, device} = StringIO.open(yaml)
+
+      assert Exyaml.loads_all(yaml) === documents
+      assert Exyaml.load_all(path) === documents
+      assert Exyaml.load_all(device) === documents
+      assert IO.read(device, :eof) == :eof
+    end
+  end
+
   test "load_all from stdin" do
     assert capture_io("test", fn ->
              [result] = Exyaml.load_all() |> Enum.to_list()
