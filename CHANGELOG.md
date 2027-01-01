@@ -61,6 +61,14 @@ This file lists the changes that matter to users of Exyaml. While the version is
   after another value, and a `:` without a key on the same line, such as `": a"`, which is valid
   YAML but [not supported](guides/limitations.md). If the cause is not known, as in
   `"{\"c\" ? d}"`, the message is `Unexpected or unsupported text` with only the line. ([#50](https://github.com/khattori/exyaml/issues/50))
+- Errors for an escape of a character that does not exist, such as `\U00110000` or `\uDC00`, show the
+  position of the escape instead of the start of the text. `"a: \"x\n  \\uDC00\""` raises
+  `Invalid escaped character: line 2, col 3` instead of `line 1, col 4`.
+  ([#113](https://github.com/khattori/exyaml/issues/113))
+- An escape that is cut off by the closing quote at the end of the input, such as `"\u12"` without a
+  line break after it, raises `Invalid escaped character` with the position of the escape, as in
+  other places, instead of `Unexpected end-of-stream while parsing flow scalar`.
+  ([#113](https://github.com/khattori/exyaml/issues/113))
 - `Invalid character found` shows the column, and no longer the line before the invalid character
   in some cases. ([#50](https://github.com/khattori/exyaml/issues/50))
 - Errors in text that spans several lines show the position of the error instead of the start of
