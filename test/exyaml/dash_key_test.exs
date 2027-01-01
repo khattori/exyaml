@@ -54,6 +54,23 @@ defmodule Exyaml.DashKeyTest do
     ])
   end
 
+  test "a value in a flow collection can start with a dash at the depth of the list" do
+    check([
+      {"k:\n- {a:\n-1}\n", %{"k" => [%{"a" => -1}]}},
+      {"k:\n- {a: 1, b:\n-5, c: 2}\n", %{"k" => [%{"a" => 1, "b" => -5, "c" => 2}]}},
+      {"- {a: &y\n-1, b: *y}\n", [%{"a" => -1, "b" => -1}]},
+      {"- {a: !!str\n-1}\n", [%{"a" => "-1"}]},
+      {"- [a:\n-1]\n", [[%{"a" => -1}]]}
+    ])
+  end
+
+  test "a key that starts with a dash can follow a list used as a key" do
+    check([
+      {"?\n- a\n-l: 1\n", %{["a"] => nil, "-l" => 1}},
+      {"- ?\n  - a\n  -l: 1\n", [%{["a"] => nil, "-l" => 1}]}
+    ])
+  end
+
   test "errors are the same as for other keys" do
     for {yaml, message} <- [
           {"k:\n- a\n-l: ]\n",
@@ -63,6 +80,10 @@ defmodule Exyaml.DashKeyTest do
            "The sequence closing character doesn't match any opening character: line 4, col 4"},
           {"k:\n- a\n-l\n",
            "Expected sequence entry or mapping implicit key not found: line 3, col 1"},
+          {"?\n- a\n-l: *y\n", ~s(No anchor corresponds to alias "y": line 3, col 5)},
+          {"k:\n- {a, \"b\"\n-l}\n",
+           ~s(Unexpected "yamerl_scalar" token following a "yamerl_scalar" token: line 3, col 1)},
+          {"k:\n- [a, &y\n-l: 1]\n", ~s(Key without "? " spans several lines: line 2, col 7)},
           {"- a\n-l: 1\n", "Invalid sequence: line 2, col 1"}
         ] do
       error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end

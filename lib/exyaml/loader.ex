@@ -110,7 +110,7 @@ defmodule Exyaml.Loader do
   @re_empty_tagged ~r/(?:^|(?<![^\s,\[\]{}])[^\s,\[\]{}!]*+![^\s,\[\]{}]*+)[ \t]*+(?:&[^\s,\[\]{}]++[ \t]*+)?+,/
 
   # 「-l: 1」のように、「-」で始まるが、リストの要素ではない行
-  @re_dash_text ~r/^( *+)(-[^\s].*)$/s
+  @re_dash_text ~r/^( *+)-[^\s]/
 
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
@@ -649,9 +649,12 @@ defmodule Exyaml.Loader do
         key = required_key(parser, data)
 
         {parser, data} =
-          parser |> close_pending_keys(data) |> end_implicit_key(data) |> requeue_tag(data)
+          parser
+          |> close_list(data)
+          |> close_pending_keys(data)
+          |> end_implicit_key(data)
+          |> requeue_tag(data)
 
-        {parser, data} = close_list(parser, data)
         {parser, data} = requeue_flow_tags(parser, data)
 
         if key && try_line(parser, data) == :crash, do: check_crashed_key(parser, data, key)
@@ -1480,40 +1483,44 @@ defmodule Exyaml.Loader do
 
   #
   # 「k:」と同じ深さのリストの後に、「-l: 1」のような「-」で始まるキーが続くなら、リストを閉じる
-  # パーサーと、残りの入力を返す
   #
   # yamerl 0.10.0は、「-」の後に空白がなくても、リストの要素が続くとみなす
   # キーの位置に仮のアンカーを読ませて、リストを閉じさせ、アンカーだけを取り除く
+  # 後の処理が、ほかのキーと同じように行を調べられるように、位置は行の始めに戻す
   #
   defp close_list(parser, data) do
-    with [_, blanks, rest] <- Regex.run(@re_dash_text, data),
+    with [_, blanks] <- Regex.run(@re_dash_text, data),
          ended when is_tuple(ended) <- try_line(parser, ""),
+         # 「{」や「[」の中の行は、外側のリストを閉じない
+         bcoll() <- get_parser_collection(ended),
          true <- list_at?(ended, byte_size(blanks) + 1),
-         anchor = "&x" <> @spaces,
-         {:continue, fed} <- next_chunk(parser, blanks <> anchor, false),
+         anchor = blanks <> "&x" <> @spaces,
+         {:continue, fed} <- next_chunk(parser, anchor, false),
          yamerl_parser(
            tokens: [{:yamerl_anchor, _, _, ~c"x"} | tokens],
            tks_queued: queued,
+           ik_stack: [_key | keys],
            col: col,
            chars_idx: chars_idx
          ) <- fed do
-      {yamerl_parser(check_warnings(parser, fed, blanks <> anchor),
-         tokens: tokens,
-         tks_queued: queued - 1,
-         # アンカーの後にはキーを置けないとみなされるため、元に戻す
-         ik_allowed: true,
-         # 仮のアンカーの分だけ、位置を戻す
-         col: col - byte_size(anchor),
-         chars_idx: chars_idx - byte_size(anchor)
-       ), rest}
+      yamerl_parser(check_warnings(parser, fed, anchor),
+        tokens: tokens,
+        tks_queued: queued - 1,
+        # アンカーがキーの始まりとみなされ、その後にはキーを置けなくなるため、元に戻す
+        ik_stack: [impl_key() | keys],
+        ik_allowed: true,
+        # 補った分だけ、位置を戻す
+        col: col - byte_size(anchor),
+        chars_idx: chars_idx - byte_size(anchor)
+      )
     else
-      _ -> {parser, data}
+      _ -> parser
     end
   rescue
     # 本来の処理の結果に任せる
-    _error -> {parser, data}
+    _error -> parser
   catch
-    {:yamerl_exception, _errors} -> {parser, data}
+    {:yamerl_exception, _errors} -> parser
   end
 
   # 字下げがindentの、終わっていないリストがあるかどうか
