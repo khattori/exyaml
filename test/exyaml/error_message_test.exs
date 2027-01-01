@@ -136,6 +136,29 @@ defmodule Exyaml.ErrorMessageTest do
     end
   end
 
+  test "errors in text on several lines are shown where they occur" do
+    for {yaml, message} <- [
+          {"text: |\n  one\n  two\n  three\n bad: 1\n",
+           "Invalid block scalar indentation: line 5, col 2"},
+          {"a: >\r\n     x\r\n   y", "Invalid block scalar indentation: line 3, col 4"},
+          {"- |2\n x\n", "Invalid block scalar indentation: line 2, col 2"},
+          {"a: 1\n---\n? a\nb: &x |\n  x\n y\n",
+           "Invalid block scalar indentation: line 6, col 2"},
+          {"a: | x\n", "Invalid character in block scalar header: line 1, col 6"},
+          {"a: \"x\n  \\uD800z\"", "Invalid UTF-16 surrogate pair: line 2, col 9"},
+          {"a: \"x\n  \\uD83D\\u0041\"", "Invalid UTF-16 surrogate pair: line 2, col 15"}
+        ] do
+      assert {yaml, message(yaml)} == {yaml, message}
+    end
+  end
+
+  test "text without a closing quote is shown where it starts" do
+    for yaml <- ["a: 'x\n  y", "a: \"x\nb: 1\nc: 2\n", "a: \"x\n  \\u12"] do
+      assert {yaml, message(yaml)} ==
+               {yaml, "Unexpected end-of-stream while parsing flow scalar: line 1, col 4"}
+    end
+  end
+
   test "invalid characters are shown with their position" do
     for {yaml, position} <- [
           {"\f", "line 1, col 1"},

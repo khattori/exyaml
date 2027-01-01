@@ -135,6 +135,13 @@ defmodule Exyaml.Loader do
     ~c"tag:yaml.org,2002:float" => {:yamerl_node_float, "Invalid float"}
   }
 
+  # 文字列の中で見つかるyamerlのエラーのうち、誤りのある場所が分かるもの（error_position/1）
+  @errors_in_text [
+    :invalid_block_scalar_header,
+    :invalid_block_scalar_indentation,
+    :invalid_surrogate_pair
+  ]
+
   # 「:」で始まる行
   @re_value_line ~r/^ *+:(?:\s|$)/
 
@@ -1872,9 +1879,13 @@ defmodule Exyaml.Loader do
     raise Exyaml.ParseError, message: emesg, line: line, col: col
   end
 
-  defp error_position({:yamerl_parsing_error, :error, _emesg, line, col, _err, tok, _extra}) do
+  # エラーの位置。多くは、誤りのある値やタグの始まりを示す
+  #
+  # 文字列の中の誤りなら、始まりではなく、誤りのある場所を示す
+  # 引用符が閉じていない場合は、入力の終わりより分かりやすいので、始まりを示す
+  defp error_position({:yamerl_parsing_error, :error, _emesg, line, col, err, tok, _extra}) do
     [line: line, column: col] =
-      if tok == :undefined,
+      if tok == :undefined or err in @errors_in_text,
         do: [line: line, column: col],
         else: :yamerl_constr.get_pres_details(tok)
 
