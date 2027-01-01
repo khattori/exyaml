@@ -77,7 +77,14 @@ defmodule Exyaml.ExplicitKeyInFlowListTest do
           {"[? ? a]", "line 1, col 7"},
           {"[? \"a\" ? b]", "line 1"},
           {"[? \"a\" b]", "line 1, col 8"},
-          {"!!omap [? a", "line 1, col 12"}
+          {"!!omap [? a", "line 1, col 12"},
+          # 値の後に、カンマを挟まずに「? 」がある
+          {"[a: \"x\" ? b, c]", "line 1, col 12"},
+          {"[a: [x] ? b]", "line 1, col 12"},
+          {"[a: ? b]", "line 1, col 8"},
+          {"[a: ? ]", "line 1, col 7"},
+          {"[? a : ? b]", "line 1, col 11"},
+          {"[? a : \"x\" ? b]", "line 1, col 15"}
         ] do
       error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
       assert {yaml, String.ends_with?(Exception.message(error), ": " <> position)} == {yaml, true}

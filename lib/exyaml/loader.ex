@@ -300,7 +300,7 @@ defmodule Exyaml.Loader do
   # 入れ子になった「? 」のキーも、ここでエラーにする（check_nested_key/2）
   #
   # namesは、名前ごとの、最後のアンカーの番号。copiesは、エイリアスで複製できる値の数の残り
-  # flowsは、「{」や「[」ごとの、値の印がまだないキーの状態。内側から順に並ぶ（track_flow/2）
+  # flowsは、「{」や「[」ごとの、キーと値の印の状態。内側から順に並ぶ（track_flow/2）
   # lastは、アンカーを除く直前のトークンが、エイリアスなら{:alias, 名前}、ほかの値の終わりなら
   # :value（check_adjacent_value/2）
   # tabは、空白に置き換えたタブの後の、値の位置とタブの列（replace_separator/3）
@@ -581,11 +581,14 @@ defmodule Exyaml.Loader do
   defp position(_token, _state), do: nil
 
   #
-  # 「{」や「[」ごとに、値の印がまだないキーの状態を記録する
+  # 「{」や「[」ごとに、キーと値の印の状態を記録する
   #
-  #   nil      値の印がまだないキーはない
+  #   nil      キーも値の印もまだない
   #   :key     キーの後に、値の印がまだない
-  #   :invalid 「[? ? a]」のように、値の印の前に、次のキーがある。空の値を補わずに、エラーにする
+  #   :value   値の印がある
+  #   :invalid 「[? ? a]」や「[a: ? b]」のように、カンマを挟まずに、次のキーがある。
+  #            空の値を補わずに、エラーにする。「{」のマップの2つ目からのキーもこの状態になるが、
+  #            空の値はyamerlが補うので、影響しない
   #
   defp track_flow({:yamerl_collection_start, _line, _col, _tag, :flow, _kind}, flows),
     do: [nil | flows]
@@ -593,7 +596,7 @@ defmodule Exyaml.Loader do
   defp track_flow({:yamerl_collection_end, _line, _col, :flow, _kind}, [_ | flows]), do: flows
   defp track_flow({:yamerl_mapping_key, _line, _col}, [nil | flows]), do: [:key | flows]
   defp track_flow({:yamerl_mapping_key, _line, _col}, [_ | flows]), do: [:invalid | flows]
-  defp track_flow({:yamerl_mapping_value, _line, _col}, [_ | flows]), do: [nil | flows]
+  defp track_flow({:yamerl_mapping_value, _line, _col}, [:key | flows]), do: [:value | flows]
   defp track_flow(_token, flows), do: flows
 
   #
