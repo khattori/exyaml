@@ -72,11 +72,17 @@ defmodule Exyaml.EmptyFlowValueTest do
       {"k: {a: !!str , !!str b}\n", %{"k" => %{"a" => "", "b" => nil}}},
       {"k: {a: !!str , !!str }\n", %{"k" => %{"a" => "", "" => nil}}},
       {"k: {a: !!str\n  , !!str b: 1}\n", %{"k" => ab}},
+      {"k: {a: !\n  , !!str b: 1}\n", %{"k" => ab}},
+      {"k: {a: !\n  &x , !!str b: *x}\n", %{"k" => %{"a" => "", "b" => ""}}},
+      {"k: {a: !!str &x\n  , &y !!str b: 1}\n", %{"k" => ab}},
+      {"k: {a: !<tag:yaml.org,2002:str> , !!str b: 1}\n", %{"k" => ab}},
       {"k: {a: !!str , b: !!str , !!str c: !!str , !!str d: 1}\n",
        %{"k" => %{"a" => "", "b" => "", "c" => "", "d" => 1}}},
       {"- k: {a: !!str , !!str b: 1}\n", [%{"k" => ab}]},
       {"--- {a: !!str , !!str b: 1}\n", ab},
       {"k: {a: !!str , ! b: 1}\n", %{"k" => ab}},
+      # 前の行のタグが残っている場合
+      {"k: !!map\n  {a: 1, !!str b: 1}\n", %{"k" => %{"a" => 1, "b" => 1}}},
       # 引用符の中の「, !」
       {"k: {a: !!str , 'x, !y': 1, c: !!str , !!str d: 1}\n",
        %{"k" => %{"a" => "", "x, !y" => 1, "c" => "", "d" => 1}}},

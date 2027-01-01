@@ -105,6 +105,9 @@ defmodule Exyaml.Loader do
   # 「,」の後のタグ。タグの前に、アンカーがあってもよい
   @re_flow_tag ~r/,[ \t]*+(?:(&[^\s,\[\]{}]++)([ \t]++))?+(?=!)/
 
+  # 「,」の前の、タグだけの値。タグの後に、アンカーがあってもよい。タグは、前の行にあるかもしれない
+  @re_empty_tagged ~r/(?:^|![^\s,\[\]{}]*+)[ \t]*+(?:&[^\s,\[\]{}]++[ \t]*+)?+,/
+
   # 同じ深さにあっても、マップのふつうのキーで始まらない行
   @re_not_key ~r/^ *+(?:[-?:]?\s|#|[-?:]?$)/
 
@@ -1547,6 +1550,8 @@ defmodule Exyaml.Loader do
   defp requeue_flow_tags(parser, data) do
     with true <- String.contains?(data, "!"),
          [_ | _] = spots <- Regex.scan(@re_flow_tag, data, return: :index),
+         # 時間がかからないように、「,」の前に待っているタグがなければ、行を試しに読ませない
+         true <- Regex.match?(@re_empty_tagged, data) or pending_tag?(parser),
          :error <- try_line(parser, data),
          {new_parser, start} =
            Enum.reduce(spots, {parser, 0}, &requeue_flow_tag(&1, &2, data)),
