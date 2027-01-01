@@ -22,6 +22,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Fixed
 
+- `loads` and `loads_all` are faster for texts of more than about 370 KB that have several long
+  lines, with hundreds of items in each line. Other texts take about the same time as before.
 - A flow collection with an empty value, such as `{a}` or `[a: ]`, can be on the line after `key:`,
   or after `: `, also if another key of the same mapping follows. `"k:\n  {a}\nl: 1"` raised
   `Exyaml.ParseError`. ([#82](https://github.com/khattori/exyaml/issues/82))

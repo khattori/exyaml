@@ -621,7 +621,9 @@ defmodule Exyaml.Loader do
   defp do_stream(:eof, parser, _line), do: parser_next(parser, last_chunk(parser), nil)
 
   defp do_stream(data, parser, line) do
-    data = to_string(data)
+    # StringIOが返す行は、入力全体への参照になっている。そのまま使うと、入力が大きいときに、
+    # 行の一部を使うだけでも大きなバイナリとみなされ、全メモリのGCが繰り返されるため、コピーして切り離す
+    data = data |> to_string() |> :binary.copy()
     parser = parser |> add_copies(byte_size(data)) |> save_directive_line(data, line)
     data = replace_tabs(parser, data, line)
     {parser, data} = replace_separator(parser, data, line)
