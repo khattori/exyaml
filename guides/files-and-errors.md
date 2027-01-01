@@ -39,7 +39,7 @@ end)
 
 Without `:utf8`, characters outside ASCII are garbled when loading, usually without an
 error, and a byte order mark is not skipped. When dumping, such characters are garbled or
-raise an error.
+raise an `ErlangError`.
 
 ## Multiple documents
 
@@ -80,6 +80,7 @@ raised:
 | The value for `dump_all` or `dumps_all` is not enumerable | `Protocol.UndefinedError` |
 | The output cannot be written, for example because the disk is full | usually `ArgumentError`, or `File.Error` if the finished output cannot replace the old file |
 | The output was only partly copied over the old file | `File.CopyError` |
+| A device that was opened without `:utf8` cannot write a character | `ErlangError` |
 
 `Exyaml.ParseError` has the fields `line` and `col`, which can be `nil`. Use
 `Exception.message/1` to get the text of the error, because the field `message` is not

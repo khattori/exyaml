@@ -260,6 +260,9 @@ defmodule Exyaml do
   without an error or raise an `ErlangError`. The standard output needs a UTF-8 locale,
   as described in
   [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
+
+  The output is written directly to a device, so if dumping fails, it can be empty or
+  incomplete.
   """
   @spec dump(term()) :: :ok
   @spec dump(IO.device() | String.t(), term()) :: :ok
@@ -293,6 +296,9 @@ defmodule Exyaml do
   without an error or raise an `ErlangError`. The standard output needs a UTF-8 locale,
   as described in
   [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
+
+  The output is written directly to a device, so if dumping fails, it can be empty or
+  incomplete.
   """
   @spec dump_all(Enumerable.t()) :: :ok
   @spec dump_all(IO.device() | String.t(), Enumerable.t()) :: :ok
