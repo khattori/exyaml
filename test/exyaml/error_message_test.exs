@@ -171,6 +171,20 @@ defmodule Exyaml.ErrorMessageTest do
     end
   end
 
+  # 位置を調べるのは1回だけなので、すぐに終わる
+  @tag timeout: 10_000
+  test "the first of many invalid surrogates is shown" do
+    text = "a: \"" <> String.duplicate("x", 20_000) <> String.duplicate("\\uD800y", 3_000) <> "\""
+    assert message(text) == "Invalid UTF-16 surrogate pair: line 1, col 20005"
+
+    list = "[" <> String.duplicate(~S("\uD800y", ), 1_000) <> "1]"
+    assert message(list) == "Invalid UTF-16 surrogate pair: line 1, col 3"
+
+    # 後に別のエラー（閉じていない引用符や括弧）が続く場合
+    assert message(~S(a: "\uD800y)) == "Invalid UTF-16 surrogate pair: line 1, col 5"
+    assert message(~S({a: "\uD800y", b: |x})) == "Invalid UTF-16 surrogate pair: line 1, col 6"
+  end
+
   test "valid surrogates are loaded" do
     assert Exyaml.loads(~S("\uD83D\uDE00\uD83D\uDE01")) == "😀😁"
     assert Exyaml.loads("a: \"x\n  \\uD83D\\uDE00\"\nb: 1") == %{"a" => "x 😀", "b" => 1}

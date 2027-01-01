@@ -1561,20 +1561,22 @@ defmodule Exyaml.Loader do
     end
   catch
     {:yamerl_exception, errors} ->
-      throw({:yamerl_exception, Enum.map(errors, &move_surrogate_error(&1, parser, data))})
+      throw({:yamerl_exception, move_surrogate_error(errors, parser, data)})
   end
 
   #
   # 下位サロゲートがないエラーの位置を、上位サロゲートのエスケープの始まりにする
   #
   # yamerl 0.10.0は、続くエスケープをすべて読んでから気付くため、その後の位置を示す。行が違うこともある
+  # 表示するのは最初のエラーだけなので、位置もそのエラーについて1回だけ調べる
   #
-  defp move_surrogate_error(error, parser, data) do
-    with {_, _, message, _line, _col, :invalid_surrogate_pair = name, _token, extra} <- error,
+  defp move_surrogate_error(errors, parser, data) do
+    with {_, _, message, _line, _col, :invalid_surrogate_pair = name, _token, extra} <-
+           first_error(errors),
          {line, col} <- surrogate_position(parser, data) do
-      {:yamerl_parsing_error, :error, message, line, col, name, :undefined, extra}
+      [{:yamerl_parsing_error, :error, message, line, col, name, :undefined, extra}]
     else
-      _ -> error
+      _ -> errors
     end
   end
 
