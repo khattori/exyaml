@@ -332,6 +332,7 @@ defmodule Exyaml.Loader do
           col: col
 
       token when is_tuple(token) ->
+        check_misplaced_directive(token)
         check_tab_indent(token, state.tab)
         check_nested_key(token, state.prev)
         check_adjacent_value(token, state.last)
@@ -354,6 +355,26 @@ defmodule Exyaml.Loader do
         fun.(request)
     end
   end
+
+  #
+  # 前に「...」がないディレクティブをエラーにする
+  #
+  # yamerl 0.10.0は、文書の途中では「%」を引用符のない文字列の始まりとして受け入れるため、
+  # 「%TAG !! tag:x:」などがキーになる
+  #
+  # YAMLでは、「%」で始まる文字列はどれも引用符が必要だが、「a: %d」などは今までどおり読む
+  # 0.2.1までのExyamlは、引用符を付けずに書き出していた
+  #
+  defp check_misplaced_directive({:yamerl_scalar, line, 1, _tag, _style, :plain, [?% | name]}) do
+    with [char | _rest] when char in ~c" \t" <- directive_rest(name),
+         do: throw_yamerl_error(~s(Missing "..." before a directive), line, 1, :directive)
+  end
+
+  defp check_misplaced_directive(_token), do: :ok
+
+  defp directive_rest(~c"TAG" ++ rest), do: rest
+  defp directive_rest(~c"YAML" ++ rest), do: rest
+  defp directive_rest(_name), do: nil
 
   # タブの後が、「- 」や「? 」か、「'a': 1」のようなキーなら、タブで字下げしたコレクションになる
   defp check_tab_indent(
@@ -1661,6 +1682,7 @@ defmodule Exyaml.Loader do
   #   :crash            yamerlの例外の原因が分かったもの
   #   :unknown_alias    アンカーのないエイリアス
   #   :unexpected_alias 置けない位置にあるエイリアス
+  #   :directive        前に「...」がないディレクティブ
   defp throw_yamerl_error(message, line, col, name) do
     error = {:yamerl_parsing_error, :error, message, line, col, name, :undefined, []}
     throw({:yamerl_exception, [error]})
@@ -1864,7 +1886,7 @@ defmodule Exyaml.Loader do
 
   # yamerlの例外を変えたエラーより前に、構文の誤りがあれば、それを示す
   defp raise_hidden_error({_, _, _, _, _, name, _, _} = error, parser, data, last?)
-       when name in [:crash, :unknown_alias, :unexpected_alias] do
+       when name in [:crash, :unknown_alias, :unexpected_alias, :directive] do
     with {:error, hidden} <- syntax_error(parser, data, last?),
          true <- hidden_cause?(hidden, error),
          do: raise_parse_error(hidden)

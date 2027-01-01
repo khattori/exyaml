@@ -11,6 +11,13 @@ This file lists the changes that matter to users of Exyaml. While the version is
   input ends directly after a last line with only `-` or `?`. Before, `"a: !!null\n  -"` was loaded
   as `%{"a" => nil}`, but the same input with a line break at the end already raised an error.
   Remove the tag or the last line. ([#50](https://github.com/khattori/exyaml/issues/50))
+- A `%TAG` or `%YAML` directive after the content of a document, without a `...` line before it,
+  always raises `Exyaml.ParseError`. Before, it was loaded as text in some cases. For example,
+  `"a: 'x'\n%TAG !e! tag:e,2000:\n---\nb"` was loaded as
+  `[%{"%TAG !e! tag:e,2000" => nil, "a" => "x"}, "b"]`. Add a `...` line before the directive. If
+  it is a key that starts with `%TAG ` or `%YAML `, add quotes. Other text that starts with `%` is
+  [still loaded without quotes](guides/limitations.md).
+  ([#107](https://github.com/khattori/exyaml/issues/107))
 
 ### Fixed
 

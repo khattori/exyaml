@@ -67,6 +67,24 @@ Examples are `"k:\n  {a}\nl: 1"` and `"? k\n: {a}\nl: 1"`. Write the empty value
 such as `{a: null}`, or write the collection directly after the key, such as `k: {a}`.
 ([#82](https://github.com/khattori/exyaml/issues/82))
 
+### Some text that needs quotes is loaded without them
+
+In YAML, text that starts with `%`, `@` or `` ` `` needs quotes. Exyaml also loads it without
+quotes, except at the start of the input or directly after `...`, where a line that starts with
+`%` is a directive:
+
+```elixir
+iex> Exyaml.loads("format: %d items\nuser: @me")
+%{"format" => "%d items", "user" => "@me"}
+```
+
+Version 0.2.1 or earlier wrote such text without quotes. Other YAML tools may reject it, so add
+quotes, or load the file and dump it again.
+
+A line that starts with `%TAG ` or `%YAML ` after the content of a document is likely a directive
+that needs a `...` line before it, and raises `Exyaml.ParseError`, unless it continues text that
+started on a line before.
+
 ### Large flow collections are slow to load
 
 If the whole input is a flow collection, such as a large JSON document, the time to load it
