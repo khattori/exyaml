@@ -61,8 +61,9 @@ defmodule Exyaml do
   needs a UTF-8 locale, as described in
   [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
 
-  A large JSON document, or another large `[...]` or `{...}` at the start of a line, is slow
-  to load. See [how to avoid this](guides/limitations.md#large-flow-collections-are-slow-to-load).
+  A large JSON document is slow to load, and so is any large `[...]` or `{...}` in a place
+  where it can be a key, such as at the start of a line, after `- ` or in a list. See
+  [how to avoid this](guides/limitations.md#large-flow-collections-are-slow-to-load).
 
   ## Options
 
@@ -114,7 +115,8 @@ defmodule Exyaml do
   Load multiple YAML documents from device or file and return them as a list.
 
   The whole input is read before the list is returned, also if only the first documents are
-  needed. An empty input returns an empty list.
+  needed. An empty input returns an empty list. Large JSON documents are slow to load, as
+  described in `load/2`.
 
   Files must be encoded in UTF-8, files that are given as a device must have been opened
   with `:utf8`, and the standard input needs a UTF-8 locale, as described in `load/2`.
@@ -201,7 +203,8 @@ defmodule Exyaml do
   Load multiple YAML documents from string and return them as a list.
 
   All documents are loaded before the list is returned. An empty string returns an empty
-  list. The options are the same as for `load/2`.
+  list. The options are the same as for `load/2`. Large JSON documents are slow to load, as
+  described there.
 
   ## Examples
 

@@ -98,6 +98,7 @@ It depends on where the collection starts. Move it to a place where it cannot be
 | On the line after `key:` or `key: !!seq` | On the same line, such as `key: [1, 2]` or `key: !!seq [1, 2]` |
 | After `- `, such as `- [1, 2]` | In block style, with one element on each line, such as `- - 1` |
 | After `? `, or after a `: ` at the start of a line | In block style |
+| A large element of `[...]`, in any place, such as `key: [[1, 2]]` or `key: [{a: [1, 2]}]` | In block style, with `- ` for each element of the outer list, such as `- a: [1, 2]` |
 
 Small collections are not a problem, even if there are many of them, such as a list with a short
 `- {...}` on each line.
@@ -105,12 +106,21 @@ Small collections are not a problem, even if there are many of them, such as a l
 #### Large JSON documents
 
 If the input is always JSON, load it with the module `JSON` of Elixir instead of Exyaml. It is
-the fastest way, and gives the same result for usual JSON:
+by far the fastest way, in any form of JSON, and usually gives the same result:
 
 ```elixir
 iex> JSON.decode!(~s([{"id": 1, "tags": ["a", "b"]}]))
 [%{"id" => 1, "tags" => ["a", "b"]}]
 ```
+
+There are some differences:
+
+- If an object has the same key more than once, `JSON` keeps the first value, and Exyaml the
+  last one.
+- A byte order mark at the start has to be removed for `JSON`, for example with
+  `String.trim_leading(json, "\uFEFF")`.
+- Invalid input raises `JSON.DecodeError`. Exyaml loads some JSON that is not valid, such as
+  `[1,]`.
 
 If you need Exyaml, for example for its options, remove the whitespace at the start of the
 JSON, and write `--- ` before it, so that the first `[` or `{` is on the same line as `---`:
@@ -121,6 +131,9 @@ iex> Exyaml.loads("--- " <> String.trim_leading(json))
 [%{"id" => 1, "tags" => ["a", "b"]}]
 ```
 
+This does not help if an element of a list is large, such as the `{...}` in
+`[{"items": [...]}]`, because it can still turn out to be a key. Use `JSON` for such input.
+
 For a file, use `Exyaml.loads("--- " <> String.trim_leading(File.read!(path)))` instead of
 `Exyaml.load(path)`. Some errors are different, though: a file that is not in UTF-8 raises
 `IO.StreamError` instead of `Exyaml.ParseError`. If the JSON is not valid, the message and
@@ -128,8 +141,9 @@ position can change, and line numbers do not count the lines removed from the st
 
 #### Input that you do not trust
 
-Limit the size of such input before you load it. Deeply nested collections are slow in any
-place, and so are some other inputs with many brackets, aliases or tags on one line.
+Limit the size of such input before you load it. Large elements of a list and deeply nested
+collections are slow in any place, and so are some other inputs with many brackets, aliases or
+tags on one line.
 
 ### Multiple documents are not loaded lazily
 
