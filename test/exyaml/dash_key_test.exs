@@ -84,7 +84,7 @@ defmodule Exyaml.DashKeyTest do
           {"k:\n- !!int\n-l: 1\n", "Invalid integer: line 2, col 3"},
           {"k:\n- !!int\n-l\n", "Invalid integer: line 2, col 3"},
           {"k:\n- {a, \"b\"\n-l}\n",
-           ~s(Unexpected "yamerl_scalar" token following a "yamerl_scalar" token: line 3, col 1)},
+           ~s(Unexpected value after another value, a "," may be missing: line 3, col 1)},
           {"k:\n- [a, &y\n-l: 1]\n", ~s(Key without "? " spans several lines: line 2, col 7)},
           {"- a\n-l: 1\n", "Invalid sequence: line 2, col 1"}
         ] do

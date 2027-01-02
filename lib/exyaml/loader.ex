@@ -426,6 +426,9 @@ defmodule Exyaml.Loader do
       :get_docs ->
         [{state.copies, state.directives} | fun.(:get_docs)]
 
+      :get_flows ->
+        state.flows
+
       # 状態の取り出し
       request ->
         fun.(request)
@@ -457,10 +460,12 @@ defmodule Exyaml.Loader do
 
   defp raise_missing_comma(sign, line, col) do
     raise Exyaml.ParseError,
-      message: ~s(Unexpected "#{sign}", a "," may be missing),
+      message: missing_comma_message(sign),
       line: line,
       col: col
   end
+
+  defp missing_comma_message(sign), do: ~s(Unexpected "#{sign}", a "," may be missing)
 
   # 行の中の「?」と「:」の直前に「,」があるかどうかを、パーサーに記録する
   # トークンには、「,」があったことが残らないため
@@ -1735,7 +1740,11 @@ defmodule Exyaml.Loader do
     _error -> parser
   catch
     # 「- !!int」のように、リストの最後の空の値が不正な場合など。次の行ではなく、それを示す
-    {:yamerl_exception, errors} -> errors |> first_error() |> raise_parse_error()
+    {:yamerl_exception, errors} ->
+      errors
+      |> first_error()
+      |> explain_adjacent_value(parser, data, false)
+      |> raise_parse_error()
   end
 
   # 字下げがindentの、終わっていないリストがあるかどうか
@@ -2295,7 +2304,11 @@ defmodule Exyaml.Loader do
         error = first_error(errors)
         check_cut_escape(error, parser)
         raise_hidden_error(error, parser, data, is_nil(doc))
-        error |> explain_directive(parser) |> raise_parse_error()
+
+        error
+        |> explain_directive(parser)
+        |> explain_adjacent_value(parser, data, is_nil(doc))
+        |> raise_parse_error()
     end
   end
 
@@ -2389,10 +2402,12 @@ defmodule Exyaml.Loader do
          _data,
          _last?
        ) do
+    hidden = hide_colon(parser, line, col)
+
     # 「- [1] x」の「x」のように、前の行の誤りが、まだ処理されずに残っていれば、それを示す
     # 空白を渡すのは、last_chunk/1と同じ理由
     with {:error, {_, _, _, _, _, name, _, _} = error} <-
-           syntax_error(hide_colon(parser, line, col), " ", true),
+           syntax_error(hidden, " ", true),
          true <- error_position(error) < {line, col},
          true <-
            name in [
@@ -2401,7 +2416,11 @@ defmodule Exyaml.Loader do
              :multiple_tag_properties,
              :multiple_anchor_properties
            ],
-         do: error |> explain_directive(parser) |> raise_parse_error()
+         do:
+           error
+           |> explain_directive(parser)
+           |> explain_adjacent_value(hidden, " ", true)
+           |> raise_parse_error()
 
     raise Exyaml.ParseError,
       message: ~s(Unexpected or unsupported ":" without a key on the same line),
@@ -2437,10 +2456,18 @@ defmodule Exyaml.Loader do
   # トークンから値を作る処理で例外になった場合。構文の誤りの影響なら、それを示す
   defp raise_crash_error(_stacktrace, parser, data, last?) do
     case syntax_error(parser, data, last?) do
-      {:error, error} -> raise_parse_error(error)
-      {:crash, stacktrace} -> raise_crash_error(stacktrace, parser, data, last?)
-      nil -> :ok
+      {:error, error} ->
+        error |> explain_adjacent_value(parser, data, last?) |> raise_parse_error()
+
+      {:crash, stacktrace} ->
+        raise_crash_error(stacktrace, parser, data, last?)
+
+      nil ->
+        :ok
     end
+
+    with {line, col} <- find_second_key(parser, data, last?),
+         do: raise_missing_comma("?", line, col)
 
     # yamerlが前の行の終わりを処理せずに待っていることもあるので、例外になる直前の行を調べる
     last_parser = if last?, do: parser, else: feed_until_crash(parser, data)
@@ -2535,6 +2562,148 @@ defmodule Exyaml.Loader do
 
   defp raise_escape_error({line, col}),
     do: raise(Exyaml.ParseError, message: "Invalid escaped character", line: line, col: col)
+
+  #
+  # 値の後に、区切りなしで別の値がある場合のエラーを、yamerlの内部の名前を使わない文に変える
+  #
+  # 「{」や「[」の中なら、「,」を忘れた可能性が高い。「{a: 1, "c" ? b}」では、yamerlは「"c"」を、
+  # 前に「,」があっても「1」に続く値とみなすが、「,」がないのは「?」の前
+  #
+  defp explain_adjacent_value(
+         {type, severity, _message, line, col, :unexpected_token, token, extra},
+         parser,
+         data,
+         last?
+       ) do
+    message = "Unexpected value after another value"
+
+    {message, line, col, token} =
+      if open_flows(parser, data, last?) > 0 do
+        case key_after(parser, data, last?, {line, col}) do
+          {line, col} -> {missing_comma_message("?"), line, col, :undefined}
+          nil -> {message <> ~s(, a "," may be missing), line, col, token}
+        end
+      else
+        {message, line, col, token}
+      end
+
+    {type, severity, message, line, col, :unexpected_token, token, extra}
+  end
+
+  defp explain_adjacent_value(error, _parser, _data, _last?), do: error
+
+  # エラーになるまでに始まった、まだ閉じていない「{」と「[」の数
+  #
+  # yamerlは、キーかもしれない間はトークンをためておくので、エラーの時点のパーサーの状態は使えない
+  # エラーになると、受け取ったトークンから作った状態は失われるため、数だけを別に残す
+  defp open_flows(parser, data, last?) do
+    count = :counters.new(1, [])
+    :counters.put(count, 1, length(get_flows(parser)))
+
+    read_tokens(parser, data, last?, fn
+      {:yamerl_collection_start, _line, _col, _tag, :flow, _kind} -> :counters.add(count, 1, 1)
+      {:yamerl_collection_end, _line, _col, :flow, _kind} -> :counters.sub(count, 1, 1)
+      _token -> :ok
+    end)
+
+    :counters.get(count, 1)
+  end
+
+  #
+  # 「{"a" ? b}」の「?」の位置
+  #
+  # yamerlは「"a"」をキーとみなさず、キーの印のない値をマップに入れようとして、例外になる
+  #
+  defp find_second_key(parser, data, last?),
+    do: read_tokens(parser, data, last?, find_second_key(get_flows(parser), false))
+
+  defp find_second_key(flows, after_value?) do
+    fn
+      {:yamerl_mapping_key, line, col} when after_value? and hd(flows) == nil ->
+        throw({:second_key, line, col})
+
+      token ->
+        {:ok, find_second_key(track_flow(token, flows), value_end?(token))}
+    end
+  end
+
+  #
+  # startから始まる値のすぐ後に「? 」があれば、その位置
+  #
+  # 値のトークンは、エラーの直前には、まだ渡されずに並んでいる。「?」は、その次に並んでいるか、
+  # 次に処理する文字になっている
+  #
+  defp key_after(parser, data, last?, start) do
+    parser = feed_until_error(parser, if(last?, do: data, else: data <> @flush))
+
+    parser
+    |> yamerl_parser(:tokens)
+    |> Enum.reverse()
+    |> Enum.drop_while(&(token_position(&1) != start))
+    |> skip_value(0)
+    |> case do
+      # 「"c": 2」の「:」の前に補われた、空のキーの印
+      [{:yamerl_mapping_key, line, col}, {:yamerl_mapping_value, line, col} | _] ->
+        nil
+
+      [{:yamerl_mapping_key, line, col} | _] ->
+        {line, col}
+
+      [] ->
+        if key_sign?(unread_chars(parser)),
+          do: {yamerl_parser(parser, :line), yamerl_parser(parser, :col)}
+
+      _ ->
+        nil
+    end
+  end
+
+  # 最初の値を除いた、残りのトークン。値がなければnil
+  defp skip_value([token | rest], depth) do
+    depth =
+      case elem(token, 0) do
+        :yamerl_collection_start -> depth + 1
+        :yamerl_collection_end -> depth - 1
+        _ -> depth
+      end
+
+    if depth == 0, do: rest, else: skip_value(rest, depth)
+  end
+
+  defp skip_value([], _depth), do: nil
+
+  defp key_sign?([??]), do: true
+  defp key_sign?([??, next | _]), do: next in ~c" \t\r\n"
+  defp key_sign?(_chars), do: false
+
+  # エラーになる直前のパーサー
+  defp feed_until_error(parser, data) do
+    data
+    |> String.codepoints()
+    |> Enum.reduce_while(yamerl_parser(parser, token_fun: fn _token -> :ok end), fn char,
+                                                                                    parser ->
+      try do
+        {:continue, new_parser} = next_chunk(parser, char, false)
+        {:cont, new_parser}
+      catch
+        _kind, _error -> {:halt, parser}
+      end
+    end)
+  end
+
+  # 値を作らずに、もう一度読ませて、トークンをtoken_funに渡す
+  defp read_tokens(parser, data, last?, token_fun) do
+    data = if last?, do: data, else: data <> @flush
+    next_chunk(yamerl_parser(parser, token_fun: token_fun), data, last?)
+    nil
+  rescue
+    _error -> nil
+  catch
+    {:second_key, line, col} -> {line, col}
+    {:yamerl_exception, _errors} -> nil
+  end
+
+  defp get_flows(parser), do: yamerl_parser(parser, :token_fun).(:get_flows)
 
   # yamerlの中で例外になる入力を1文字ずつ与え、その直前のパーサーを返す
   # 入力の終わりで処理される文字が残っていることもあるため、改行を続ける

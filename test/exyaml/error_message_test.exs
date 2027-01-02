@@ -103,9 +103,13 @@ defmodule Exyaml.ErrorMessageTest do
     end
   end
 
-  test "other errors without a known cause do not name an invalid character" do
-    for {yaml, line} <- [{"{\"c\" ? d}", 1}, {"a: 1\nb: {\n  \"c\" ? d\n}\n", 3}] do
-      assert {yaml, message(yaml)} == {yaml, "Unexpected or unsupported text: line #{line}"}
+  test "a missing comma does not name an invalid character" do
+    for {yaml, position} <- [
+          {"{\"c\" ? d}", "line 1, col 6"},
+          {"a: 1\nb: {\n  \"c\" ? d\n}\n", "line 3, col 7"}
+        ] do
+      assert {yaml, message(yaml)} ==
+               {yaml, "Unexpected \"?\", a \",\" may be missing: #{position}"}
     end
   end
 

@@ -3,6 +3,19 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
+## Unreleased
+
+### Fixed
+
+- The error for a value directly after another value, such as after a missing comma, no longer shows
+  internal names such as `"yamerl_scalar" token`. Inside a flow collection, as in
+  `"{\"a\": \"1\" \"b\": 2}"`, the message is now
+  `Unexpected value after another value, a "," may be missing`, and elsewhere, as in `k: "a" "b"`,
+  `Unexpected value after another value`. If the comma is missing before a `? ` in a
+  `{...}`, as in `"{\"a\" ? b}"` and `"{a: 1, \"b\" ? c}"`, the message is now
+  `Unexpected "?", a "," may be missing`, with the position of the `?`. The same input raises
+  `Exyaml.ParseError` as before. ([#134](https://github.com/khattori/exyaml/issues/134))
+
 ## 0.10.0 (2027-01-02)
 
 ### Incompatible changes

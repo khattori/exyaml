@@ -300,7 +300,8 @@ defmodule Exyaml.DirectiveTest do
 
       for {yaml, message} <- [
             {"a: [1,\n%TAG !e! tag:e,2000:\n---\nb", ~r/^Unfinished flow collection: line 2,/},
-            {"['a'\n%YAML 1.2]", ~r/^Unexpected .* token following .*: line 2, col 1$/}
+            {"['a'\n%YAML 1.2]",
+             ~r/^Unexpected value after another value, a "," may be missing: line 2, col 1$/}
           ] do
         error = catch_error(Exyaml.loads_all(yaml))
         assert Exception.message(error) =~ message
@@ -313,7 +314,7 @@ defmodule Exyaml.DirectiveTest do
             {"- a\n%TAG: 1\n", ~r/^Invalid sequence: line 2, col 1$/},
             {"--- |\n  x\n%y\n%YAML 1.2\n", ~r/^Invalid block scalar .*: line 3, col 1$/},
             {"a: 1\nb\n%YAML 1.2\n---", ~r/^Expected .*: line 2, col 1$/},
-            {"'x\n%TAG y' z", ~r/^Unexpected .* token following .*: line 2, col 9$/},
+            {"'x\n%TAG y' z", ~r/^Unexpected value after another value: line 2, col 9$/},
             {"%YAML 2000x\n---\na", ~r/YAML directive: line 1, /}
           ] do
         error = catch_error(Exyaml.loads_all(yaml))

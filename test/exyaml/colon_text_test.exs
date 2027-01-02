@@ -158,8 +158,7 @@ defmodule Exyaml.ColonTextTest do
     for {yaml, message} <- [
           {"a: :[b: c]\n", "Block mapping value not allowed here: line 1, col 7"},
           {"a: :[b]\nc: *x\n", ~s(No anchor corresponds to alias "x": line 2, col 4)},
-          {"k: 1\n- :[a]\n",
-           ~s(Unexpected "yamerl_collection_start" token following a "yamerl_scalar" token: line 2, col 1)}
+          {"k: 1\n- :[a]\n", "Unexpected value after another value: line 2, col 1"}
         ] do
       error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
       assert {yaml, Exception.message(error)} == {yaml, message}
