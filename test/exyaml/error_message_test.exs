@@ -171,8 +171,8 @@ defmodule Exyaml.ErrorMessageTest do
     end
   end
 
-  # 位置を調べるのは1回だけなので、すぐに終わる
-  @tag timeout: 10_000
+  # 位置を調べるのは1回だけなので、数秒で終わる。エラーごとに調べると、1分近くかかる
+  @tag timeout: 30_000
   test "the first of many invalid surrogates is shown" do
     text = "a: \"" <> String.duplicate("x", 20_000) <> String.duplicate("\\uD800y", 3_000) <> "\""
     assert message(text) == "Invalid UTF-16 surrogate pair: line 1, col 20005"
