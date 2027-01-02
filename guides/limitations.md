@@ -83,18 +83,49 @@ There are two exceptions for lines that start with `%`:
 
 ### Large flow collections are slow to load
 
-If the whole input is a flow collection, such as a large JSON document, the time to load it
-grows with about the square of its size, even if it has line breaks: 50 KB can take more than
-a second, and 100 KB about four times as long. A flow collection at the start of a line can
-turn out to be a key, and until that is known, the parser goes through everything it has read
-again and again. ([#96](https://github.com/khattori/exyaml/issues/96))
+The time to load a large `[...]` or `{...}` that can turn out to be a key grows with about the
+square of its size, even if it has line breaks: 30 KB can take a second, and 60 KB about four
+times as long. Until the end of such a collection, the parser goes through everything it has
+read again and again. This is a limitation of yamerl, the parser that Exyaml uses.
+([#96](https://github.com/khattori/exyaml/issues/96))
 
-A flow collection after `- ` or `? `, or on the line after `key:` or `---`, is slow for the
-same reason. One on the same line as its key, such as `key: [1, 2]`, is not.
+It depends on where the collection starts. Move it to a place where it cannot be a key:
 
-If the input is JSON, remove the whitespace at its start, and write `--- ` before it, so that
-the first `[` or `{` is on the same line as `---`. Valid JSON is loaded correctly, and much
-faster:
+| Slow | Fast |
+|---|---|
+| At the start of the input, such as `[1, 2]` | `--- [1, 2]` |
+| On the line after `---` | On the same line, such as `--- [1, 2]` |
+| On the line after `key:` or `key: !!seq` | On the same line, such as `key: [1, 2]` or `key: !!seq [1, 2]` |
+| After `- `, such as `- [1, 2]` | In block style, with one element on each line, such as `- - 1` |
+| After `? `, or after a `: ` at the start of a line | In block style |
+| A large element of `[...]`, in any place, such as `key: [[1, 2]]` or `key: [{a: [1, 2]}]` | In block style, such as `- - 1` or `- a: [1, 2]`. If the element is itself a list, its own elements need `- ` too |
+
+Small collections are not a problem, even if there are many of them, such as a list with a short
+`- {...}` on each line.
+
+#### Large JSON documents
+
+If the input is always JSON, load it with the module `JSON` of Elixir instead of Exyaml. It is
+by far the fastest way, in any form of JSON, and usually gives the same result:
+
+```elixir
+iex> JSON.decode!(~s([{"id": 1, "tags": ["a", "b"]}]))
+[%{"id" => 1, "tags" => ["a", "b"]}]
+```
+
+There are some differences:
+
+- If an object has the same key more than once, `JSON` keeps the first value, and Exyaml the
+  last one.
+- A byte order mark at the start has to be removed for `JSON`, for example with
+  `String.trim_leading(json, "\uFEFF")`.
+- A number that is too large for a float, such as `1E400`, raises `JSON.DecodeError` in `JSON`.
+  Exyaml loads it as a string.
+- Invalid input raises `JSON.DecodeError`. Exyaml loads some JSON that is not valid, such as
+  `[1,]`.
+
+If you need Exyaml, for example for its options, remove the whitespace at the start of the
+JSON, and write `--- ` before it, so that the first `[` or `{` is on the same line as `---`:
 
 ```elixir
 iex> json = ~s([{"id": 1, "tags": ["a", "b"]}])
@@ -102,14 +133,19 @@ iex> Exyaml.loads("--- " <> String.trim_leading(json))
 [%{"id" => 1, "tags" => ["a", "b"]}]
 ```
 
+This does not help if an element of a list is large, such as the `{...}` in
+`[{"items": [...]}]`, because it can still turn out to be a key. Use `JSON` for such input.
+
 For a file, use `Exyaml.loads("--- " <> String.trim_leading(File.read!(path)))` instead of
 `Exyaml.load(path)`. Some errors are different, though: a file that is not in UTF-8 raises
 `IO.StreamError` instead of `Exyaml.ParseError`. If the JSON is not valid, the message and
 position can change, and line numbers do not count the lines removed from the start.
 
-Deeply nested collections are slow even with `--- `, and so are some other inputs with many
-brackets, aliases or tags on one line. Limit the size of input that you do not trust before
-you load it.
+#### Input that you do not trust
+
+Limit the size of such input before you load it. Large elements of a list and deeply nested
+collections are slow in any place, and so are some other inputs with many brackets, aliases or
+tags on one line.
 
 ### Multiple documents are not loaded lazily
 

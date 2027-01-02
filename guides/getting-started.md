@@ -43,6 +43,9 @@ iex> Exyaml.loads("")
 nil
 ```
 
+JSON can be loaded too, as almost all JSON is also YAML. A large JSON document is slow to load,
+so see [how to load it faster](limitations.md#large-flow-collections-are-slow-to-load).
+
 ## Dump data
 
 ```elixir
