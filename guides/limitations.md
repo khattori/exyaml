@@ -24,7 +24,7 @@ of the line with the alias. Beyond that, `Exyaml.ParseError` is raised with the 
 Each collection, key and scalar is a value. Every 64 characters of a string, and every 64
 bytes of a binary or an integer, count as another value. The limit cannot be changed.
 
-### Some keys that start with `? ` cannot be loaded
+### Some keys that start with a question mark cannot be loaded
 
 Exyaml does not write these forms, except that version 0.4.0 or earlier wrote a set inside
 a set like in the last item, and version 0.2.1 or earlier wrote `? : 1`.
@@ -58,16 +58,6 @@ iex> Exyaml.loads("null: a\nb: 1\n")
 
 Later keys can be empty, as in `"b: 1\n: a"`, and so can the first key of a mapping that is the
 value of another key, as in `"k:\n  : a"`.
-
-### Some flow collections with empty values or tags cannot be loaded
-
-These forms raise `Exyaml.ParseError`, although they are valid YAML:
-
-- Many flow collections on the line after their tag, if there is another tag inside, such as
-  `"k: !!map\n  {a: !!str b}"`. Write both on the same line, such as `k: !!map {a: !!str b}`.
-- A flow collection as a key, if there is a tag inside, after an empty value with a tag, such as
-  `k: {a: !!str , [!!str b]: 1}`. Write the empty value explicitly, such as
-  `k: {a: !!str "", [!!str b]: 1}`.
 
 ### Some text that needs quotes is loaded without them
 
