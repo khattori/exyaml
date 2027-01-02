@@ -61,6 +61,9 @@ defmodule Exyaml do
   needs a UTF-8 locale, as described in
   [Files, streams and errors](guides/files-and-errors.md#standard-input-and-output-and-other-devices).
 
+  A large JSON document, or another large `[...]` or `{...}` at the start of a line, is slow
+  to load. See [how to avoid this](guides/limitations.md#large-flow-collections-are-slow-to-load).
+
   ## Options
 
   - `:keys` - how to load the keys of maps and ordered maps (`!!omap`) that are strings:
@@ -127,7 +130,8 @@ defmodule Exyaml do
   @doc ~S"""
   Load YAML data from string.
 
-  The options are the same as for `load/2`.
+  The options are the same as for `load/2`. Large JSON documents are slow to load, as
+  described there.
 
   ## Examples
 
