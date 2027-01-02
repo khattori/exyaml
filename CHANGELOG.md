@@ -44,7 +44,7 @@ This file lists the changes that matter to users of Exyaml. While the version is
   entry is ignored in some of these forms, such as `"!!seq\n[!!str a,\n, b]"`, as it already was
   in `"!!seq\n[a,, b]"`.
   Like other flow collections on the line after their key, such a collection is slow to load if it
-  is large. Start it on the same line as the key, as in `k: !!map {a: !!str b}`. See
+  is large. Start it on the same line as the key or `---`, as in `k: !!map {a: !!str b}`. See
   [Known limitations](guides/limitations.md#large-flow-collections-are-slow-to-load).
   ([#116](https://github.com/khattori/exyaml/issues/116))
 
