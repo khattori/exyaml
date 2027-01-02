@@ -103,6 +103,11 @@ defmodule Exyaml.Loader do
   # yamerl 0.10.0は、数文字先まで与えたときに「!」を処理する。前の行の「!」が残っていることもある
   @re_tag_piece ~r/((?:\A|[!,])(?:[^!,]{0,3}[!,])*+.{0,4})|[^!,]+/su
 
+  # 「, :x」のように、「,」か入力の始めの後にある、空白でない文字が続く「:」と、その後の3文字まで
+  # （feed_colons/3）。yamerl 0.10.0は、3文字先まで与えたときに「,」を処理する
+  # 「\s」は全角空白などにも一致するため、使わない
+  @re_colon_after_comma ~r/(?:\A|,)[ \t]*+:(?=([^ \t\r\n,\[\]{}].{0,2}))/su
+
   # 「-l: 1」のように、「-」で始まるが、リストの要素ではない行
   @re_dash_text ~r/^( *+)-[^\s]/
 
@@ -1770,7 +1775,7 @@ defmodule Exyaml.Loader do
   # 本当に二重のタグなら、トークンを順に出力するときにもエラーになるので、そちらだけで調べさせる
   #
   defp feed_yamerl(parser, data, last?) do
-    feed_numbered(parser, data, last?)
+    feed_colons(parser, data, last?)
   catch
     {:yamerl_exception, errors} = exception ->
       if Enum.any?(errors, &match?({_, _, _, _, _, :multiple_tag_properties, _, _}, &1)),
@@ -1790,14 +1795,14 @@ defmodule Exyaml.Loader do
           text <- if(near_tag == [], do: [piece], else: String.codepoints(piece)),
           reduce: parser do
         parser ->
-          {:continue, parser} = parser |> requeue_last_tag() |> feed_numbered(text, false)
+          {:continue, parser} = parser |> requeue_last_tag() |> feed_colons(text, false)
           parser
       end
 
     yamerl_parser(col: col) = parser
 
     if last?,
-      do: parser |> yamerl_parser(col: col - byte_size(padding)) |> feed_numbered("", true),
+      do: parser |> yamerl_parser(col: col - byte_size(padding)) |> feed_colons("", true),
       else: {:continue, parser}
   end
 
@@ -1817,6 +1822,50 @@ defmodule Exyaml.Loader do
       tks_first_idx: first - 1
     )
   end
+
+  #
+  # yamerl 0.10.0は、「{"q":x}」の「:」をマップの値の印とみなすために、直前の値が引用符付きか括弧かを
+  # 覚えている。「,」を読んでも忘れないため、「["q", :x]」の「:」も、値の印とみなす
+  #
+  # 「:」が処理される前に、必ず忘れさせられるように、その付近だけを1文字ずつ与える
+  #
+  defp feed_colons(parser, data, last?) do
+    # 時間がかからないように、ありうる入力だけを調べる
+    spots =
+      if String.contains?(data, [",:", " :", "\t:"]) or match?(":" <> _, data),
+        do: Regex.scan(@re_colon_after_comma, data, return: :index),
+        else: []
+
+    {parser, start} =
+      for [{pos, _}, {text, length}] <- spots, reduce: {parser, 0} do
+        {parser, start} ->
+          # 「"q",:x,:y」のように、前の範囲と重なることがある
+          pos = max(pos, start)
+          parser = feed_before_colon(parser, binary_part(data, start, pos - start))
+          near = binary_part(data, pos, text + length - pos)
+
+          {near |> String.codepoints() |> Enum.reduce(parser, &feed_before_colon(&2, &1)),
+           text + length}
+      end
+
+    parser |> forget_last_value() |> feed_numbered(binary_slice(data, start..-1//1), last?)
+  end
+
+  defp feed_before_colon(parser, data) do
+    {:continue, parser} = parser |> forget_last_value() |> feed_numbered(data, false)
+    parser
+  end
+
+  # 「,」の後で、まだ次の要素がなければ、前の値が何だったかを忘れさせる
+  defp forget_last_value(yamerl_parser(last_is_json_like: true) = parser) do
+    yamerl_parser(pending_entry: entry?, waiting_for_kvpair: pair?, ik_stack: keys) = parser
+
+    if entry? or (pair? and not match?([impl_key(possible: true) | _], keys)),
+      do: yamerl_parser(parser, last_is_json_like: false),
+      else: parser
+  end
+
+  defp forget_last_value(parser), do: parser
 
   #
   # yamerl 0.10.0は、キーかもしれない値のトークンの番号を覚えておき、後で「:」があれば、そこに

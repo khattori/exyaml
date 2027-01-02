@@ -5,6 +5,22 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ## Unreleased
 
+### Incompatible changes
+
+- In a flow collection, text without quotes that starts with `:` is loaded as text also after a
+  comma that follows a quote, `]` or `}`, or a pair in a list. Before, the `:` was taken for the
+  end of an empty key:
+
+  | Input | Before | Now |
+  |---|---|---|
+  | `["q", :x]` | `["q", %{nil => "x"}]` | `["q", ":x"]` |
+  | `{a: "q", :x: b}` | `%{"a" => "q", nil => "b"}` | `%{"a" => "q", ":x" => "b"}` |
+  | `[a: 1, :x]` | `[%{"a" => 1}, %{nil => "x"}]` | `[%{"a" => 1}, ":x"]` |
+
+  To use the `:` as an indicator, add a space after it. Input that is not valid with such text,
+  such as `"[\"q\", :x\n  y: 1]"`, now raises `Exyaml.ParseError`, as it does with other text.
+  ([#130](https://github.com/khattori/exyaml/issues/130))
+
 ### Fixed
 
 - A key without a value after `? ` can be in a list. `"[? a, b]"` raised `Exyaml.ParseError`, and is
