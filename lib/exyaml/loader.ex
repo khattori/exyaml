@@ -2673,7 +2673,7 @@ defmodule Exyaml.Loader do
   defp skip_value([], _depth), do: nil
 
   defp key_sign?([??]), do: true
-  defp key_sign?([??, next | _]), do: next in ~c" \t\r\n,[]{}"
+  defp key_sign?([??, next | _]), do: next in ~c" \t\r\n"
   defp key_sign?(_chars), do: false
 
   # エラーになる直前のパーサー
