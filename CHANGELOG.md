@@ -3,7 +3,7 @@
 This file lists the changes that matter to users of Exyaml. While the version is
 0.x, a minor release may contain incompatible changes.
 
-## Unreleased
+## 0.10.0 (2027-01-02)
 
 ### Incompatible changes
 
