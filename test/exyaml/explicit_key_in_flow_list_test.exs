@@ -74,17 +74,17 @@ defmodule Exyaml.ExplicitKeyInFlowListTest do
     for {yaml, position} <- [
           {"[? a", "line 1, col 5"},
           {"[? a}", "line 1, col 5"},
-          {"[? ? a]", "line 1, col 7"},
-          {"[? \"a\" ? b]", "line 1"},
+          {"[? ? a]", "line 1, col 4"},
+          {"[? \"a\" ? b]", "line 1, col 8"},
           {"[? \"a\" b]", "line 1, col 8"},
           {"!!omap [? a", "line 1, col 12"},
           # 値の後に、カンマを挟まずに「? 」がある
-          {"[a: \"x\" ? b, c]", "line 1, col 12"},
-          {"[a: [x] ? b]", "line 1, col 12"},
-          {"[a: ? b]", "line 1, col 8"},
-          {"[a: ? ]", "line 1, col 7"},
-          {"[? a : ? b]", "line 1, col 11"},
-          {"[? a : \"x\" ? b]", "line 1, col 15"}
+          {"[a: \"x\" ? b, c]", "line 1, col 9"},
+          {"[a: [x] ? b]", "line 1, col 9"},
+          {"[a: ? b]", "line 1, col 5"},
+          {"[a: ? ]", "line 1, col 5"},
+          {"[? a : ? b]", "line 1, col 8"},
+          {"[? a : \"x\" ? b]", "line 1, col 12"}
         ] do
       error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
       assert {yaml, String.ends_with?(Exception.message(error), ": " <> position)} == {yaml, true}

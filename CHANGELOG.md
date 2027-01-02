@@ -7,6 +7,17 @@ This file lists the changes that matter to users of Exyaml. While the version is
 
 ### Incompatible changes
 
+- A missing comma before a `:` or a `? ` in a flow collection raises `Exyaml.ParseError`. Before, such
+  input, which is not valid, was loaded with other values than intended:
+
+  | Input | Before |
+  |---|---|
+  | `"{foo: 1\n bar: 2}"` | `%{"foo" => "1 bar", nil => 2}` |
+  | `"{a: 1 : 2}"` | `%{"a" => 1, nil => 2}` |
+  | `"{a: ? b}"` | `%{"a" => nil, "b" => nil}` |
+
+  Add the comma, or add quotes if the `:` belongs to the text. An empty key after a comma, as in
+  `{a: 1, : 2}`, is still loaded. ([#129](https://github.com/khattori/exyaml/issues/129))
 - In a flow collection, text without quotes that starts with `:` is loaded as text also after a
   comma that follows a quote, `]` or `}`, or a pair in a list. Before, the `:` was taken for the
   end of an empty key:

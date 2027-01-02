@@ -108,6 +108,14 @@ defmodule Exyaml.Loader do
   # 「\s」は全角空白などにも一致するため、使わない
   @re_colon_after_comma ~r/(?:\A|,)[ \t]*+:(?=([^ \t\r\n,\[\]{}].{0,2}))/su
 
+  # フロー形式で、マップのキーか値の印になりうる「?」と「:」のうち、「,」の有無を調べるもの（mark_signs/3）
+  # 行の途中の「:」は、直前に「,」があるものだけ
+  @re_sign ~r/(?:^|,)(?:[ \t]|\xEF\xBB\xBF)*+\K:|\?(?=[\s,\[\]{}]|\z)/
+
+  # 「?」か「:」の直前の、「,」か行の始め。間にアンカーやタグ、BOMがあるのは不正だが、「,」はある（mark_signs/3）
+  # 「"x, &y" ?」のような引用符の中を、アンカーとみなさないように、引用符を除く
+  @re_before_sign ~r/(\A|,)(?:[ \t]|\xEF\xBB\xBF|(?:!<[^>\s]*+>|[&!][^\s,\[\]{}"']*+)[ \t])*+\z/
+
   # 「-l: 1」のように、「-」で始まるが、リストの要素ではない行
   @re_dash_text ~r/^( *+)-[^\s]/
 
@@ -251,6 +259,7 @@ defmodule Exyaml.Loader do
       last: nil,
       tab: nil,
       colons: %{},
+      signs: %{},
       directives: nil
     }
 
@@ -304,6 +313,7 @@ defmodule Exyaml.Loader do
   # :value（check_adjacent_value/2）
   # tabは、空白に置き換えたタブの後の、値の位置とタブの列（replace_separator/3）
   # colonsは、「:」を別の文字に置き換えた、文字列の始まりの位置（replace_colons/2）
+  # signsは、「?」と「:」の位置ごとの、直前に「,」があるかどうか（mark_signs/3）
   # directivesは、ディレクティブがあれば、その内容（add_directive/2）
   # prevは、アンカーを除く直前のトークンが次のどれかなら、その種類と位置
   #
@@ -324,6 +334,9 @@ defmodule Exyaml.Loader do
 
       {:colon, position} ->
         number_anchors(fun, %{state | colons: Map.put(state.colons, position, true)})
+
+      {:signs, signs} ->
+        number_anchors(fun, %{state | signs: Map.merge(state.signs, signs)})
 
       {:yamerl_anchor, line, col, name} ->
         names = Map.update(state.names, name, 1, &(&1 + 1))
@@ -398,6 +411,7 @@ defmodule Exyaml.Loader do
         check_tab_indent(token, state.tab)
         check_nested_key(token, state.prev)
         check_adjacent_value(token, state.last)
+        check_comma(token, state)
 
         state = %{
           state
@@ -416,6 +430,96 @@ defmodule Exyaml.Loader do
       request ->
         fun.(request)
     end
+  end
+
+  #
+  # フロー形式のマップで、2つ目からのキーの前に「,」がなければ、エラーにする
+  #
+  # yamerl 0.10.0は、値の後に「:」や「? 」があると、「,」がなくても、次のキーの始まりとみなす
+  # 「{a: 1 b: 2}」の「1 b」は、仕様どおり1つの文字列で、その後の「:」が不正になる
+  #
+  defp check_comma({:yamerl_mapping_key, line, col}, %{flows: [kind | _], signs: signs})
+       when kind != nil do
+    # 「a: 1」のように「? 」がないキーの位置は、記録にない
+    with %{{^line, ^col} => {sign, false}} <- signs, do: raise_missing_comma(sign, line, col)
+  end
+
+  # キーの印と同じ位置にある値の印は、空のキーの後の「:」
+  defp check_comma(
+         {:yamerl_mapping_value, line, col},
+         %{flows: [:invalid | _], prev: {_kind, line, col}, signs: signs}
+       ) do
+    if not match?(%{{^line, ^col} => {_sign, true}}, signs),
+      do: raise_missing_comma(":", line, col)
+  end
+
+  defp check_comma(_token, _state), do: :ok
+
+  defp raise_missing_comma(sign, line, col) do
+    raise Exyaml.ParseError,
+      message: ~s(Unexpected "#{sign}", a "," may be missing),
+      line: line,
+      col: col
+  end
+
+  # 行の中の「?」と「:」の直前に「,」があるかどうかを、パーサーに記録する
+  # トークンには、「,」があったことが残らないため
+  defp mark_signs(parser, data, line) do
+    # 時間がかからないように、ありうる行だけを調べる
+    sign? = String.contains?(data, ["?", ",:", " :", "\t:", "\uFEFF:"]) or match?(":" <> _, data)
+
+    signs =
+      if sign? and maybe_flow?(parser, data),
+        do: Regex.scan(@re_sign, data, return: :index),
+        else: []
+
+    if signs != [] do
+      # yamerlは、入力の始めのBOMだけは、桁に数えない
+      start? = yamerl_parser(parser, :chars_idx) == 0 and unread_chars(parser) == []
+      col = if start? and String.starts_with?(data, "\uFEFF"), do: 0, else: 1
+
+      # 長い行でも時間がかからないように、桁は、前の印の位置から数える
+      {signs, _last} =
+        Enum.map_reduce(signs, {0, col}, fn [{pos, 1}], {start, col} ->
+          before = binary_part(data, start, pos - start)
+          col = col + length(String.to_charlist(before))
+
+          comma? =
+            case Regex.run(@re_before_sign, before) do
+              [_all, ","] -> true
+              [_all, ""] -> comma_pending?(parser)
+              nil -> false
+            end
+
+          {{{line, col}, {binary_part(data, pos, 1), comma?}}, {pos, col}}
+        end)
+
+      token_fun = yamerl_parser(parser, :token_fun)
+      yamerl_parser(parser, token_fun: token_fun.({:signs, Map.new(signs)}))
+    else
+      parser
+    end
+  end
+
+  # yamerlは末尾の数文字を処理せずに待つことがあるため、前の行の「{」や「[」がまだ残っていることがある
+  # 入力の最初の数バイトは、文字コードを調べるために、文字にする前の形で残っている
+  defp maybe_flow?(parser, data) do
+    in_flow_collection?(parser) or String.contains?(data, ["{", "["]) or
+      Enum.any?(unread_chars(parser), &(&1 in ~c"{["))
+  end
+
+  # 前の行までの最後が「,」か、「{」や「[」かどうか。その後のアンカーやタグは飛ばす
+  defp comma_pending?(parser) do
+    parser = feed_spaces(parser)
+
+    entry_expected?(parser) or
+      (yamerl_parser(parser, :waiting_for_kvpair) and
+         elem(newest_token(parser), 0) in [:yamerl_anchor, :yamerl_tag])
+  rescue
+    # 本来の処理の結果に任せる
+    _error -> true
+  catch
+    {:yamerl_exception, _errors} -> true
   end
 
   # replace_colons/2で置き換えた「:」を元に戻す
@@ -696,6 +800,7 @@ defmodule Exyaml.Loader do
     data = replace_tabs(parser, data, line)
     {parser, data} = replace_separator(parser, data, line)
     data = rename_directive(parser, data)
+    parser = mark_signs(parser, data, line)
 
     #
     # YAMLセパレータ毎に区切ってストリームの要素とする
@@ -704,6 +809,7 @@ defmodule Exyaml.Loader do
       Regex.match?(@re_document_sep, data) ->
         # ディレクティブは、次の「---」のドキュメントだけに効く
         {doc, parser} = parser_restart(parser, "", line, true)
+        parser = mark_signs(parser, data, line)
         {parser, data, _done?} = replace_colons(parser, data)
         feed_line(parser, data, doc)
 
@@ -1858,14 +1964,18 @@ defmodule Exyaml.Loader do
 
   # 「,」の後で、まだ次の要素がなければ、前の値が何だったかを忘れさせる
   defp forget_last_value(yamerl_parser(last_is_json_like: true) = parser) do
-    yamerl_parser(pending_entry: entry?, waiting_for_kvpair: pair?, ik_stack: keys) = parser
-
-    if entry? or (pair? and not match?([impl_key(possible: true) | _], keys)),
+    if entry_expected?(parser),
       do: yamerl_parser(parser, last_is_json_like: false),
       else: parser
   end
 
   defp forget_last_value(parser), do: parser
+
+  # 「,」か、「{」や「[」の後で、まだ次の要素がないかどうか
+  defp entry_expected?(parser) do
+    yamerl_parser(pending_entry: entry?, waiting_for_kvpair: pair?, ik_stack: keys) = parser
+    entry? or (pair? and not match?([impl_key(possible: true) | _], keys))
+  end
 
   #
   # yamerl 0.10.0は、キーかもしれない値のトークンの番号を覚えておき、後で「:」があれば、そこに
