@@ -43,8 +43,8 @@ This file lists the changes that matter to users of Exyaml. While the version is
   invalid input with tags, the error now names another mistake or position. An invalid empty
   entry is ignored in some of these forms, such as `"!!seq\n[!!str a,\n, b]"`, as it already was
   in `"!!seq\n[a,, b]"`.
-  A large collection loads much faster if it starts on the same line as its tag, as in
-  `k: !!map {a: !!str b}`.
+  A large collection that starts on the line after its tag is slow to load. Start it on the same
+  line, as in `k: !!map {a: !!str b}`, which is as fast as before.
   ([#116](https://github.com/khattori/exyaml/issues/116))
 
 ## 0.9.0 (2027-01-01)
