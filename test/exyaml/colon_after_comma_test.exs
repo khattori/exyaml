@@ -33,6 +33,16 @@ defmodule Exyaml.ColonAfterCommaTest do
     ])
   end
 
+  test "an entry after a pair in a list can start with a colon" do
+    check([
+      {"[a: 1, :x]", [%{"a" => 1}, ":x"]},
+      {"[a: , :x: 1, :y]", [%{"a" => nil}, %{":x" => 1}, ":y"]},
+      {"[: , :x]", [%{nil => nil}, ":x"]},
+      {"[? a, :x]", [%{"a" => nil}, ":x"]},
+      {"[a: !!str , :x]", [%{"a" => ""}, ":x"]}
+    ])
+  end
+
   test "a key after a quoted value or a flow collection can start with a colon" do
     check([
       {~S({a: "q", :x: b}), %{"a" => "q", ":x" => "b"}},
