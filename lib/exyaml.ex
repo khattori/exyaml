@@ -180,7 +180,7 @@ defmodule Exyaml do
       ** (Exyaml.ParseError) Invalid sequence: line 2, col 1
 
       iex> Exyaml.loads("foo: bar\n-")
-      ** (Exyaml.ParseError) Unexpected "yamerl_collection_start" token following a "yamerl_scalar" token: line 2, col 1
+      ** (Exyaml.ParseError) Unexpected value after another value: line 2, col 1
 
       iex> Exyaml.loads("---\n---\n")
       ** (Exyaml.DocumentError) found multiple document

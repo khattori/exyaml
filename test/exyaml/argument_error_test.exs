@@ -35,7 +35,7 @@ defmodule Exyaml.ArgumentErrorTest do
   test "a key after a flow collection with an empty value is a ParseError" do
     # 空の値がない場合と同じメッセージ
     unexpected =
-      ~s(Unexpected "yamerl_collection_start" token following a "yamerl_collection_end" token)
+      "Unexpected value after another value"
 
     assert_errors([
       {"{a}\nb: 1", "#{unexpected}: line 2, col 1"},

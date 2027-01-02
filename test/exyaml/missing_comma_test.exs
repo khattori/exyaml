@@ -1,5 +1,5 @@
 defmodule Exyaml.MissingCommaTest do
-  # 「{...}」や「[...]」の中で、次のキーの前に「,」がない場合（#129）
+  # 「{...}」や「[...]」の中で、次のキーの前に「,」がない場合（#129、#134）
   use ExUnit.Case, async: true
 
   defp check_errors(sign, cases) do
@@ -120,6 +120,61 @@ defmodule Exyaml.MissingCommaTest do
       {"{a: \"x, &y\" ? b}", "line 1, col 13"},
       {"{a: 'x, !y' ? b}", "line 1, col 13"},
       {"{a: \"x\n , !\" ? b}", "line 2, col 7"}
+    ])
+  end
+
+  test "a value directly after another value in a flow collection names the comma" do
+    for {yaml, position} <- [
+          {"{\n  \"a\": \"1\"\n  \"b\": 2\n}", "line 3, col 3"},
+          {"{\"a\": \"1\" \"b\": 2}", "line 1, col 11"},
+          {"{\"a\": \"1\"\"b\": 2}", "line 1, col 10"},
+          {"{'a': '1' b: 2}", "line 1, col 11"},
+          {"{\"a\" \"b\": 1}", "line 1, col 6"},
+          {"{\"a\": [1]\n \"b\": 2}", "line 2, col 2"},
+          {"[{a: 1}\n {b: 2}]", "line 2, col 2"},
+          {"[\"a\" [b]]", "line 1, col 6"},
+          {"[1 [2]]", "line 1, col 4"},
+          {"k:\n- {a, \"b\"\n  c}", "line 3, col 3"},
+          {"{\"a\" ? \"b\" \"c\"}", "line 1, col 12"},
+          {"k: [[1, 2] \"a\"]\nl: 1", "line 1, col 12"},
+          {"a: 1\n---\n[\"a\" \"b\"]", "line 3, col 6"}
+        ],
+        yaml <- [yaml, yaml <> "\n", String.replace(yaml, "\n", "\r\n")] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Unexpected value after another value, a \",\" may be missing: #{position}"}
+    end
+  end
+
+  test "a value directly after another value in a block collection is an error" do
+    for {yaml, position} <- [
+          {"\"a\" \"b\"", "line 1, col 5"},
+          {"k: \"a\" b", "line 1, col 8"},
+          {"- \"a\"\n  \"b\"", "line 2, col 3"},
+          {"- [1] [2]", "line 1, col 7"},
+          {"k: {a: \"b\"} \"c\"", "line 1, col 13"},
+          {"[\"a\"] b", "line 1, col 7"}
+        ],
+        yaml <- [yaml, yaml <> "\n", String.replace(yaml, "\n", "\r\n")] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Unexpected value after another value: #{position}"}
+    end
+  end
+
+  test "a question mark after the first key without a value is an error" do
+    check_errors("?", [
+      {"{\"a\" ? b}", "line 1, col 6"},
+      {"{'a ? x' ? b}", "line 1, col 10"},
+      {"{[? b] ? c}", "line 1, col 8"},
+      {"{{b: 1} ? c : d}", "line 1, col 9"},
+      {"{\"a\"   ?\n b}", "line 1, col 8"},
+      {"{&x \"a\" ? b}", "line 1, col 9"},
+      {"a: 1\nb: {\n  \"c\" # d\n\n  ? d\n}", "line 5, col 3"},
+      {"[x, {\"a\" ? b}]", "line 1, col 10"},
+      {"[{x: 1, y: 2}, {\"a\" ? b}]", "line 1, col 21"}
     ])
   end
 
