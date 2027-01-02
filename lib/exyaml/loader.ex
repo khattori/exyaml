@@ -460,10 +460,12 @@ defmodule Exyaml.Loader do
 
   defp raise_missing_comma(sign, line, col) do
     raise Exyaml.ParseError,
-      message: ~s(Unexpected "#{sign}", a "," may be missing),
+      message: missing_comma_message(sign),
       line: line,
       col: col
   end
+
+  defp missing_comma_message(sign), do: ~s(Unexpected "#{sign}", a "," may be missing)
 
   # 行の中の「?」と「:」の直前に「,」があるかどうかを、パーサーに記録する
   # トークンには、「,」があったことが残らないため
@@ -1738,7 +1740,11 @@ defmodule Exyaml.Loader do
     _error -> parser
   catch
     # 「- !!int」のように、リストの最後の空の値が不正な場合など。次の行ではなく、それを示す
-    {:yamerl_exception, errors} -> errors |> first_error() |> raise_parse_error()
+    {:yamerl_exception, errors} ->
+      errors
+      |> first_error()
+      |> explain_adjacent_value(parser, data, false)
+      |> raise_parse_error()
   end
 
   # 字下げがindentの、終わっていないリストがあるかどうか
@@ -2560,7 +2566,8 @@ defmodule Exyaml.Loader do
   #
   # 値の後に、区切りなしで別の値がある場合のエラーを、yamerlの内部の名前を使わない文に変える
   #
-  # 「{」や「[」の中なら、「,」を忘れた可能性が高い
+  # 「{」や「[」の中なら、「,」を忘れた可能性が高い。「{a: 1, "c" ? b}」では、yamerlは「"c"」を、
+  # 前に「,」があっても「1」に続く値とみなすが、「,」がないのは「?」の前
   #
   defp explain_adjacent_value(
          {type, severity, _message, line, col, :unexpected_token, token, extra},
@@ -2568,13 +2575,19 @@ defmodule Exyaml.Loader do
          data,
          last?
        ) do
-    hint =
-      if open_flows(parser, data, last?) > 0,
-        do: ~s(, a "," may be missing),
-        else: ""
+    message = "Unexpected value after another value"
 
-    {type, severity, "Unexpected value after another value" <> hint, line, col, :unexpected_token,
-     token, extra}
+    {message, line, col, token} =
+      if open_flows(parser, data, last?) > 0 do
+        case key_after(parser, data, last?, {line, col}) do
+          {line, col} -> {missing_comma_message("?"), line, col, :undefined}
+          nil -> {message <> ~s(, a "," may be missing), line, col, token}
+        end
+      else
+        {message, line, col, token}
+      end
+
+    {type, severity, message, line, col, :unexpected_token, token, extra}
   end
 
   defp explain_adjacent_value(error, _parser, _data, _last?), do: error
@@ -2612,6 +2625,70 @@ defmodule Exyaml.Loader do
       token ->
         {:ok, find_second_key(track_flow(token, flows), value_end?(token))}
     end
+  end
+
+  #
+  # startから始まる値のすぐ後に「? 」があれば、その位置
+  #
+  # 値のトークンは、エラーの直前には、まだ渡されずに並んでいる。「?」は、その次に並んでいるか、
+  # 次に処理する文字になっている
+  #
+  defp key_after(parser, data, last?, start) do
+    parser = feed_until_error(parser, if(last?, do: data, else: data <> @flush))
+
+    parser
+    |> yamerl_parser(:tokens)
+    |> Enum.reverse()
+    |> Enum.drop_while(&(token_position(&1) != start))
+    |> skip_value(0)
+    |> case do
+      # 「"c": 2」の「:」の前に補われた、空のキーの印
+      [{:yamerl_mapping_key, line, col}, {:yamerl_mapping_value, line, col} | _] ->
+        nil
+
+      [{:yamerl_mapping_key, line, col} | _] ->
+        {line, col}
+
+      [] ->
+        if key_sign?(unread_chars(parser)),
+          do: {yamerl_parser(parser, :line), yamerl_parser(parser, :col)}
+
+      _ ->
+        nil
+    end
+  end
+
+  # 最初の値を除いた、残りのトークン。値がなければnil
+  defp skip_value([token | rest], depth) do
+    depth =
+      case elem(token, 0) do
+        :yamerl_collection_start -> depth + 1
+        :yamerl_collection_end -> depth - 1
+        _ -> depth
+      end
+
+    if depth == 0, do: rest, else: skip_value(rest, depth)
+  end
+
+  defp skip_value([], _depth), do: nil
+
+  defp key_sign?([??]), do: true
+  defp key_sign?([??, next | _]), do: next in ~c" \t\r\n,[]{}"
+  defp key_sign?(_chars), do: false
+
+  # エラーになる直前のパーサー
+  defp feed_until_error(parser, data) do
+    data
+    |> String.codepoints()
+    |> Enum.reduce_while(yamerl_parser(parser, token_fun: fn _token -> :ok end), fn char,
+                                                                                    parser ->
+      try do
+        {:continue, new_parser} = next_chunk(parser, char, false)
+        {:cont, new_parser}
+      catch
+        _kind, _error -> {:halt, parser}
+      end
+    end)
   end
 
   # 値を作らずに、もう一度読ませて、トークンをtoken_funに渡す

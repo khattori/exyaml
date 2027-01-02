@@ -136,6 +136,10 @@ defmodule Exyaml.MissingCommaTest do
           {"[1 [2]]", "line 1, col 4"},
           {"k:\n- {a, \"b\"\n  c}", "line 3, col 3"},
           {"{\"a\" ? \"b\" \"c\"}", "line 1, col 12"},
+          {"k: {a: 1, \"c\" ?d}", "line 1, col 15"},
+          {"{\"a\": \"1\" \"c\"?d}", "line 1, col 11"},
+          {"k: {a: \"1\" \"c\" \"d\" ? e}", "line 1, col 12"},
+          {"- {\"a\" \"b\"}\n-l: 1", "line 1, col 8"},
           {"k: [[1, 2] \"a\"]\nl: 1", "line 1, col 12"},
           {"a: 1\n---\n[\"a\" \"b\"]", "line 3, col 6"}
         ],
@@ -154,6 +158,8 @@ defmodule Exyaml.MissingCommaTest do
           {"- \"a\"\n  \"b\"", "line 2, col 3"},
           {"- [1] [2]", "line 1, col 7"},
           {"k: {a: \"b\"} \"c\"", "line 1, col 13"},
+          {"- \"a\" \"b\"\n-l: 1", "line 1, col 7"},
+          {"k:\n- [1] x\n-l: 1", "line 2, col 7"},
           {"[\"a\"] b", "line 1, col 7"}
         ],
         yaml <- [yaml, yaml <> "\n", String.replace(yaml, "\n", "\r\n")] do
@@ -175,6 +181,20 @@ defmodule Exyaml.MissingCommaTest do
       {"a: 1\nb: {\n  \"c\" # d\n\n  ? d\n}", "line 5, col 3"},
       {"[x, {\"a\" ? b}]", "line 1, col 10"},
       {"[{x: 1, y: 2}, {\"a\" ? b}]", "line 1, col 21"}
+    ])
+  end
+
+  # yamerlは、「?」の前の値を、その前の組の値に続くものとみなす
+  test "a question mark after a later key without a value is an error" do
+    check_errors("?", [
+      {"{a: 1, \"c\" ? b}", "line 1, col 12"},
+      {"{a: 1, [x, {y: z}] ? b}", "line 1, col 20"},
+      {"{\"a\": {\"x\": 1}, \"c\" ? b}", "line 1, col 21"},
+      {"{a: 1, \"c\"\n # d\n\n ? b}", "line 4, col 2"},
+      {"k: {a: 1, \"c\" ? b}", "line 1, col 15"},
+      {"k: {a: 1,\n [x]\n ? b\n}", "line 3, col 2"},
+      {"k: {a: 1,\n \"c\"\n ?\n}", "line 3, col 2"},
+      {"- [{a: 1, {x: y}   ? b}]", "line 1, col 20"}
     ])
   end
 
