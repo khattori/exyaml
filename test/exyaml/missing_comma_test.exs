@@ -1,0 +1,118 @@
+defmodule Exyaml.MissingCommaTest do
+  # 「{...}」や「[...]」の中で、次のキーの前に「,」がない場合（#129）
+  use ExUnit.Case, async: true
+
+  defp check_errors(sign, cases) do
+    for {yaml, position} <- cases,
+        yaml <- [yaml, yaml <> "\n", String.replace(yaml, "\n", "\r\n")] do
+      error = assert_raise Exyaml.ParseError, fn -> Exyaml.loads(yaml) end
+
+      assert {yaml, Exception.message(error)} ==
+               {yaml, "Unexpected \"#{sign}\", a \",\" may be missing: #{position}"}
+    end
+  end
+
+  defp check_loaded(cases) do
+    for {yaml, loaded} <- cases,
+        yaml <- [yaml, yaml <> "\n", String.replace(yaml, "\n", "\r\n")] do
+      assert {yaml, Exyaml.loads(yaml)} == {yaml, loaded}
+    end
+  end
+
+  test "a pair without a comma before it is an error" do
+    check_errors(":", [
+      {"{foo: 1\n bar: 2}", "line 2, col 5"},
+      {"{a: 1 b: 2}", "line 1, col 8"},
+      {"{a: 1,\n b: x\n c: 3}", "line 3, col 3"},
+      {"k: {a: {b: 1\n  c: 2}}", "line 2, col 4"},
+      {"[a: 1\n b: 2]", "line 2, col 3"},
+      {"- [x, {a: 1 b: 2}]", "line 1, col 14"},
+      {"{語: あ い: 2}", "line 1, col 8"},
+      {"--- {a: 1 b: 2}", "line 1, col 12"},
+      {"\uFEFF{a: 1 b: 2}", "line 1, col 8"}
+    ])
+  end
+
+  test "a second colon after a key is an error" do
+    check_errors(":", [
+      {"{a: 1 : 2}", "line 1, col 7"},
+      {"{a: \"x\" : 2}", "line 1, col 9"},
+      {"{\"a\":\"x\":y}", "line 1, col 9"},
+      {"{a: [x] : 2}", "line 1, col 9"},
+      {"{a: 1\n : 2}", "line 2, col 2"},
+      {"{a: \"x\" # ,\n : 2}", "line 2, col 2"},
+      {"{a: :[b]}", "line 1, col 5"},
+      {"[a: 1 : 2]", "line 1, col 7"},
+      {"[a: \"x\"\n :y]", "line 2, col 2"},
+      {"[? a : 1 : 2]", "line 1, col 10"}
+    ])
+  end
+
+  test "a question mark without a comma before it is an error" do
+    check_errors("?", [
+      {"{a: ? b}", "line 1, col 5"},
+      {"{a: [x] ? b : 2}", "line 1, col 9"},
+      {"{a: \"x\"\n ? b}", "line 2, col 2"},
+      {"{a, \"x\"\n ? b}", "line 2, col 2"},
+      {"{a, [x]\n ? b}", "line 2, col 2"},
+      {"{? ? a : 1}", "line 1, col 4"},
+      {"[a: [x] ? b : 2]", "line 1, col 9"},
+      {"[? ? a]", "line 1, col 4"}
+    ])
+  end
+
+  test "an empty key after a comma is loaded" do
+    check_loaded([
+      {"{a: 1, : 2}", %{"a" => 1, nil => 2}},
+      {"{a: 1,: 2}", %{"a" => 1, nil => 2}},
+      {"{a: 1,\t: 2}", %{"a" => 1, nil => 2}},
+      {"{a: 1,\n : 2}", %{"a" => 1, nil => 2}},
+      {"{a: 1 # c\n , : 2}", %{"a" => 1, nil => 2}},
+      {"{a: 1, # c\n\n : 2\n }", %{"a" => 1, nil => 2}},
+      {"{a: [1],\n : 2}", %{"a" => [1], nil => 2}},
+      {"{\"a\": \"x\",\n : 2}", %{"a" => "x", nil => 2}},
+      {"{a: 1, &x : 2, !!str : 3}", %{"a" => 1, nil => 2, "" => 3}},
+      # 1行目が短いと、2行目までyamerlが処理しない
+      {"{a\n , b, : 2}", %{"a" => nil, "b" => nil, nil => 2}},
+      {"- [\n a: 1, : 2]", [[%{"a" => 1}, %{nil => 2}]]},
+      # 1行目の「:」を、2行目を読んでから処理する
+      {"[{a: 1, : 2,\n b: 3}]", [%{"a" => 1, nil => 2, "b" => 3}]},
+      {"[{a: 1, : 2,\n ? b}]", [%{"a" => 1, nil => 2, "b" => nil}]},
+      {"{語: 1, : 2}", %{"語" => 1, nil => 2}},
+      {"--- {a: 1, : 2}", %{"a" => 1, nil => 2}},
+      {"\uFEFF{a: 1, : 2}", %{"a" => 1, nil => 2}},
+      {"[a: 1, : 2]", [%{"a" => 1}, %{nil => 2}]},
+      {"[a: 1,\n : 2]", [%{"a" => 1}, %{nil => 2}]},
+      {"k: {a: {b: 1, : 2}, : 3}", %{"k" => %{"a" => %{"b" => 1, nil => 2}, nil => 3}}}
+    ])
+  end
+
+  test "a question mark after a comma is loaded" do
+    check_loaded([
+      {"{a: 1, ? b}", %{"a" => 1, "b" => nil}},
+      {"{a: 1,\n ? b : 2}", %{"a" => 1, "b" => 2}},
+      {"{\n ? a : 1,\n ? b : 2\n }", %{"a" => 1, "b" => 2}},
+      {"{a: \"x\", # c\n ? b\n : 2}", %{"a" => "x", "b" => 2}},
+      {"[a: 1, ? b]", [%{"a" => 1}, %{"b" => nil}]}
+    ])
+  end
+
+  test "a colon after a key on another line is loaded" do
+    check_loaded([
+      {"{a\n : 1}", %{"a" => 1}},
+      {"{a: 1, b\n : 2}", %{"a" => 1, "b" => 2}},
+      {"{a: 1, \"b\"\n : 2}", %{"a" => 1, "b" => 2}},
+      {"{a: 1, ? b\n : 2}", %{"a" => 1, "b" => 2}},
+      {"{a: 1, ? [b]\n : 2}", %{"a" => 1, ["b"] => 2}}
+    ])
+  end
+
+  test "a colon or a question mark in text is kept" do
+    check_loaded([
+      {"{a: x ? y, b: http://c, d: e\n ? f}",
+       %{"a" => "x ? y", "b" => "http://c", "d" => "e ? f"}},
+      {"{a: 'x : y ? z', b: \"c\n : d\"}", %{"a" => "x : y ? z", "b" => "c : d"}},
+      {"a: {b: 1}\n? c\n: d\n", %{"a" => %{"b" => 1}, "c" => "d"}}
+    ])
+  end
+end
