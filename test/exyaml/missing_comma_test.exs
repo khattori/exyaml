@@ -97,6 +97,32 @@ defmodule Exyaml.MissingCommaTest do
     ])
   end
 
+  # YAMLとしては不正だが、カンマを忘れたものではない
+  test "an anchor, a tag or a byte order mark can be after the comma" do
+    check_loaded([
+      {"{a: 1, &x ? b}", %{"a" => 1, "b" => nil}},
+      {"{a: 1, !!str ? b : 2}", %{"a" => 1, "b" => 2}},
+      {"{a: 1,&x  !<tag:yaml.org,2002:str> ? b : 2}", %{"a" => 1, "b" => 2}},
+      {"{a: 1,\n &x ? b}", %{"a" => 1, "b" => nil}},
+      {"{a: 1, &x\n ? b}", %{"a" => 1, "b" => nil}},
+      {"{a: 1,\n !!str # c\n ? b}", %{"a" => 1, "b" => nil}},
+      {"{a: 1,\n &x\n !!str\n ? b}", %{"a" => 1, "b" => nil}},
+      {"{a: 1,\n\uFEFF: 2}", %{"a" => 1, nil => 2}},
+      {"{a: 1, \uFEFF : 2}", %{"a" => 1, nil => 2}},
+      {"{a: 1,\uFEFF ? b}", %{"a" => 1, "b" => nil}},
+      {"{a: 1,\n\uFEFF b: 2, : 3}", %{"a" => 1, "b" => 2, nil => 3}}
+    ])
+
+    check_errors("?", [
+      {"{a: &x ? b}", "line 1, col 8"},
+      {"{a: !!str\n ? b}", "line 2, col 2"},
+      {"{a: &x\n ? b}", "line 2, col 2"},
+      {"{a: \"x, &y\" ? b}", "line 1, col 13"},
+      {"{a: 'x, !y' ? b}", "line 1, col 13"},
+      {"{a: \"x\n , !\" ? b}", "line 2, col 7"}
+    ])
+  end
+
   test "a colon after a key on another line is loaded" do
     check_loaded([
       {"{a\n : 1}", %{"a" => 1}},

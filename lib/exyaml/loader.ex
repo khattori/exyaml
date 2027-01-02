@@ -110,7 +110,11 @@ defmodule Exyaml.Loader do
 
   # フロー形式で、マップのキーか値の印になりうる「?」と「:」のうち、「,」の有無を調べるもの（mark_signs/3）
   # 行の途中の「:」は、直前に「,」があるものだけ
-  @re_sign ~r/(?:^|,)[ \t]*+\K:|\?(?=[\s,\[\]{}]|\z)/
+  @re_sign ~r/(?:^|,)(?:[ \t]|\xEF\xBB\xBF)*+\K:|\?(?=[\s,\[\]{}]|\z)/
+
+  # 「?」か「:」の直前の、「,」か行の始め。間にアンカーやタグ、BOMがあるのは不正だが、「,」はある（mark_signs/3）
+  # 「"x, &y" ?」のような引用符の中を、アンカーとみなさないように、引用符を除く
+  @re_before_sign ~r/(\A|,)(?:[ \t]|\xEF\xBB\xBF|(?:!<[^>\s]*+>|[&!][^\s,\[\]{}"']*+)[ \t])*+\z/
 
   # 「-l: 1」のように、「-」で始まるが、リストの要素ではない行
   @re_dash_text ~r/^( *+)-[^\s]/
@@ -462,7 +466,7 @@ defmodule Exyaml.Loader do
   # トークンには、「,」があったことが残らないため
   defp mark_signs(parser, data, line) do
     # 時間がかからないように、ありうる行だけを調べる
-    sign? = String.contains?(data, ["?", ",:", " :", "\t:"]) or match?(":" <> _, data)
+    sign? = String.contains?(data, ["?", ",:", " :", "\t:", "\uFEFF:"]) or match?(":" <> _, data)
 
     signs =
       if sign? and maybe_flow?(parser, data),
@@ -470,8 +474,9 @@ defmodule Exyaml.Loader do
         else: []
 
     if signs != [] do
-      # yamerlは、入力の始めのBOMを、桁に数えない
-      col = if String.starts_with?(data, "\uFEFF"), do: 0, else: 1
+      # yamerlは、入力の始めのBOMだけは、桁に数えない
+      start? = yamerl_parser(parser, :chars_idx) == 0 and unread_chars(parser) == []
+      col = if start? and String.starts_with?(data, "\uFEFF"), do: 0, else: 1
 
       # 長い行でも時間がかからないように、桁は、前の印の位置から数える
       {signs, _last} =
@@ -480,9 +485,10 @@ defmodule Exyaml.Loader do
           col = col + length(String.to_charlist(before))
 
           comma? =
-            case String.trim_trailing(before) do
-              "" -> comma_pending?(parser)
-              text -> String.ends_with?(text, ",")
+            case Regex.run(@re_before_sign, before) do
+              [_all, ","] -> true
+              [_all, ""] -> comma_pending?(parser)
+              nil -> false
             end
 
           {{{line, col}, {binary_part(data, pos, 1), comma?}}, {pos, col}}
@@ -502,9 +508,13 @@ defmodule Exyaml.Loader do
       Enum.any?(unread_chars(parser), &(&1 in ~c"{["))
   end
 
-  # 前の行までの最後が「,」か、「{」や「[」かどうか
+  # 前の行までの最後が「,」か、「{」や「[」かどうか。その後のアンカーやタグは飛ばす
   defp comma_pending?(parser) do
-    parser |> feed_spaces() |> entry_expected?()
+    parser = feed_spaces(parser)
+
+    entry_expected?(parser) or
+      (yamerl_parser(parser, :waiting_for_kvpair) and
+         elem(newest_token(parser), 0) in [:yamerl_anchor, :yamerl_tag])
   rescue
     # 本来の処理の結果に任せる
     _error -> true
