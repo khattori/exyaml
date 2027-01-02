@@ -12,7 +12,7 @@ Elixir 1.18 or later.
 ```elixir
 def deps do
   [
-    {:exyaml, "~> 0.9.0"}
+    {:exyaml, "~> 0.10.0"}
   ]
 end
 ```
