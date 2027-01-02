@@ -98,7 +98,7 @@ It depends on where the collection starts. Move it to a place where it cannot be
 | On the line after `key:` or `key: !!seq` | On the same line, such as `key: [1, 2]` or `key: !!seq [1, 2]` |
 | After `- `, such as `- [1, 2]` | In block style, with one element on each line, such as `- - 1` |
 | After `? `, or after a `: ` at the start of a line | In block style |
-| A large element of `[...]`, in any place, such as `key: [[1, 2]]` or `key: [{a: [1, 2]}]` | In block style, with `- ` for each element of the outer list, such as `- a: [1, 2]` |
+| A large element of `[...]`, in any place, such as `key: [[1, 2]]` or `key: [{a: [1, 2]}]` | In block style, such as `- - 1` or `- a: [1, 2]`. If the element is itself a list, its own elements need `- ` too |
 
 Small collections are not a problem, even if there are many of them, such as a list with a short
 `- {...}` on each line.
@@ -119,6 +119,8 @@ There are some differences:
   last one.
 - A byte order mark at the start has to be removed for `JSON`, for example with
   `String.trim_leading(json, "\uFEFF")`.
+- A number that is too large for a float, such as `1E400`, raises `JSON.DecodeError` in `JSON`.
+  Exyaml loads it as a string.
 - Invalid input raises `JSON.DecodeError`. Exyaml loads some JSON that is not valid, such as
   `[1,]`.
 

@@ -115,8 +115,8 @@ defmodule Exyaml do
   Load multiple YAML documents from device or file and return them as a list.
 
   The whole input is read before the list is returned, also if only the first documents are
-  needed. An empty input returns an empty list. Large JSON documents are slow to load, as
-  described in `load/2`.
+  needed. An empty input returns an empty list. Large JSON documents, and some other large
+  `[...]` or `{...}`, are slow to load, as described in `load/2`.
 
   Files must be encoded in UTF-8, files that are given as a device must have been opened
   with `:utf8`, and the standard input needs a UTF-8 locale, as described in `load/2`.
@@ -132,8 +132,8 @@ defmodule Exyaml do
   @doc ~S"""
   Load YAML data from string.
 
-  The options are the same as for `load/2`. Large JSON documents are slow to load, as
-  described there.
+  The options are the same as for `load/2`. Large JSON documents, and some other large
+  `[...]` or `{...}`, are slow to load, as described there.
 
   ## Examples
 
@@ -203,8 +203,8 @@ defmodule Exyaml do
   Load multiple YAML documents from string and return them as a list.
 
   All documents are loaded before the list is returned. An empty string returns an empty
-  list. The options are the same as for `load/2`. Large JSON documents are slow to load, as
-  described there.
+  list. The options are the same as for `load/2`. Large JSON documents, and some other large
+  `[...]` or `{...}`, are slow to load, as described there.
 
   ## Examples
 
